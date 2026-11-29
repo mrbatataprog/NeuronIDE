@@ -1,5 +1,5 @@
 {
-  "name": "batataide",
+  "name": "neuronide",
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
@@ -10,7 +10,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "commonjs",
   "dependencies": {
     "@tauri-apps/api": "^2.12.1",
