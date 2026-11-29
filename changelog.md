@@ -1,32 +1,44 @@
-# PreAlpha 2.0.0 - ChangeLog
+# Pre-Alpha 2.25.0-Bugfixing ChangeLog
 ## OverView
-PreAlpha 2.0.0 brings new improvements. For the side of functionality, bug fixes, and better approaches for a better user experience. And improving overall stability of the IDE.
+PreAlpha 2.25.0 brings new improvements. For the side of functionality, and better approaches for a better user experience. It also fixes many bugs found during testing. This update focuses on fixing bugs, some of which were critical and found after deploying the last update. Some optimizations and safety points for providing a more stable IDE experience.
 
-The release introduces new functionalities, addresses a few bugs found during development, and includes more readable source code. This update has been tested on the performance side and includes really stable memory usage with heavy directories.
+The new implementations improve the explorer's performance, mainly with scrolling and handling large directories. Performance point is still unsable with the current time. More updates for performance/optimizations coming soon.
 
-## Features
-PreAlpha 2.0.0 update. Mainly focuses on a specific goal. This includes all basic tasks for the IDE to be usable and creating the first installer file. And be able to run smoothly, with other features such as:
-- **Support File Menu**: This updates gives the IDE the ablity of opening and saving files/directories. This can be done using the top menu button. Also allows opening recent projects/directories that have been opened before
-- **Support explorer scrolling**: Explorer has the ability to scroll smoothly and without causing any noticeable lag or delay when opening large directories.
-- **Updated the tab**: The tab was outdated, using an old HTML-lookup approach. This has been cleaned up, and a new feature was added, allowing the IDE to handle multiple files with the same names but not the same paths.
-- **Installer file**: Created the first installer file. IDE is unstable but can be used for basic tasks. Not recommended for real-world usage. Wait for coming updates for more stability.
-- **New file/folder option**: This update allows the option to open a file/folder in a completely new window.
+## Implementions
+PreAlpha 2.25.0 update. Implementations mainly focus on getting a stable explorer to work. This updates previds a little implementions including to many bug fixes that has been found during the deep testing. From the implementations that have been implemented:
 
+- **Improved Paste Validation**: Previously, pasting was not verifying if the file/folder exists and tried to move the elements. This can cause weird behaviours and bugs. This has been fixed and it will perform the check, preventing the user from pasting if it exists already. Automatically stops the operation if the OS failed to move them in case the validation went invalid.
+- **Explorer WatchDog**: The FileExplorer now includes an automatic watchdog system responsible for monitoring any changes and updating the UI automatically. Previously, the FileExplorer was unable to monitor any file changes that happen in the OS. This has been done using the Rust [notify]() library on the backend to run on a worker thread, checking for each change.
+- **Expanded Recent Directories**: The recent opened directories sections includes **More** button. Allowing the user to access more recently opened directories and an automatic scroll bar in case of many opened directories. Previously, this showed all opened recents, which may block the view of the UI and doesn't show some.
+- **Editor Line and Column Tracking**: The Editor now automatically changes the line/colume count into the bottom bar. This provides immediate positioning feedback inside big files. Previously, this was temperally **HardCoded**.
+- **Root folder's parent**: The parent directory of the root folder is now displayed next to its name (e.g., ~/Parent_Folder).
+## Bug fixes
+PreAlpha 2.25.0 focuses mainly on the part of fixing most of bugs. Many bugs have been found, including critical ones. These bugs are fixed and make the IDE a lot more stable and usable mostly with large directories.
+
+- **Sorting incorrectly**: Explorer before was rendering files/folders in incorrect order. This bug has been discovered for "scrolling" caused by DOM incorrectly insert the child. This has been fixed using a better system to append to the DOM.
+
+- **Explorer freezing bug**: Explorer previously had a bug with creating a file/folder, then causing it to be unable to open/close any other directory/file. This has been fixed, including many other bugs related to files/folders operations such as:
+    - **Wrong ordering**: Creating a new file/folder causes it to be in the completely wrong order inside the directory.
+    - **Files/Folders Created do not render**: This bug concerns a severe bug causing the rendering to be completely unable to render the created file/folder.
+    - **Files/Folders Names errors incorrect**: This bug was causing a folder/file name to be triggered as already existing when it doesn't. This issue includes a bug that doesn't check the parent, but it checks all directories.
+    - **File/Folders selecting bug**: Previously, selecting files/folders then trying to unselect some was unable to work. This bug has been fixed and coming new features as such selecting with Shift for multi files/folders at once.
+
+- **Pasting doesn't work**: Pasting prevosily, Was completely unable to function. This issue has been fully fixed and updated with new features such as new warnings/detecting features:
+    - **Already exists warning**: Pasting now will not allow the user to paste files/folders inside a directory that has the same exact name. This will be changed in the coming updates with better features such as selecting what files/folders to replace and keep.
+    - **WatchDog for pasting**: Pasting now keeps a watchdog on the whole directory, looking for any possible changes and updating the UI automatically
+- **Refreshing Window/Opening bug**: Previously, refreshing the window caused the tab to still have the files opened inside it. Including a missing `RenderTabs()` Function call.
+- **Scrolling frame height bug**: Scrolling frame height was unable to be updated automatically. This bug has been fully fixed by automatically resizing the height.
+- **Ui bug at recent-menu**: Recent had uneven spacing between the text. This was a small CSS issue and has been fixed.
 
 ## Optimizations
-Multiple heavy optimizations focus mainly on max rendering and redrawing the HTML code. Giving the IDE more performance. Optimizations stand on:
-- **Max rendering for explorer**: Now the explorer can max render all elements, making scrolling/selecting or opening a file Smooth.
-- **Limiting DOM redrawing**: DOM now get it's element stored in the 'Explorer ', allowing it to be more efficient.
+PreAlpha 2.25.0 includes 2 main performance points that have been improved for both explorer and editor for handling large directories and smoother scrolling. These optimizations are:
 
-
-## Bug fixes
-This updates brings bug(s) that has been found during development. Bug(s) are fixed after publishing this update.
-
-- **Ghost ID**: When the IDE handles the element deletion, it never removes that from the parent's List (array), causing a ghost child.
-- **Refreshing the window doesn't rest**: Now window refreshing saves the last directories was opens. And reopens automatically.
-- **Warning message when deleting**: Deleting a file/folder before did not give a warning message. This has been solved; now it gives a warning to confirm the deletion.
+- **Smoother scrolling via rAF (requestAnimationFrame)**: rAF allows the scrolling to render each frame, making the scrolling smoother and more stable. Previously, scrolling too fast may cause some weird behavior, including the scrolling doing all the work at once. rAF fixes this by splitting the work using batching between the frames.
+- **Sorting only when needed**: Sorting previously was done when getting a child. This has been updated to only resort when adding a child, controlled by the frontend via `sort_directory(id)`.
+- **Rendering only modified**: Scrolling previously wasn't rendering only anything that is rendered already. This has been updated to also render anything that has been defined as modified.
+- **Rendering with max rendering**: Previously, creating a file/folder caused the directory to render all its children. This caused a huge performance problem and unnecessary rendering. Has been fixed by using the scrolling function to re-render only what is new and modified.
 
 ## Notes
 In case of any found bugs. Please sumbit a report in [github issues](https://github.com/mrbatataprog/NeuronIDE/issues). Construbuting with the project via the main IDE [github repo](https://github.com/mrbatataprog/NeuronIDE).
 
-|| Version: Pre-Alpha 2.0.0 Release date: 11/25/2026
+|| Version: Pre-Alpha 2.25.0 Release date: 11/29/2026

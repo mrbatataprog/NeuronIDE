@@ -17,6 +17,7 @@ pub struct FileStorage {
     ids: Vec<u32>,
     names: Vec<String>,
     kinds: Vec<FileType>,    
+    modified: Vec<bool>,
     path: Vec<Option<String>>,
 
     is_open: Vec<bool>,
@@ -48,6 +49,7 @@ impl FileStorage {
             ids: Vec::new(),
             names: Vec::new(),
             kinds: Vec::new(),
+            modified: Vec::new(),
             path: Vec::new(),
             is_open: Vec::new(),
             is_saved: Vec::new(),
@@ -90,6 +92,7 @@ impl FileStorage {
         self.ids.push(id);
         self.names.push(name);
         self.kinds.push(kind);
+        self.modified.push(true);
         self.path.push(path);
 
         self.is_open.push(false);
@@ -118,9 +121,10 @@ impl FileStorage {
         self.cutted_elements.remove(&id);
 
         if let Some(index) = self.id_to_index.remove(&id) {
-
             if let Some(parent_id) = self.parents[index] {
-                if let Some(&parent_index) = self.id_to_index.get(&parent_id) { self.children[parent_index].retain(|&child_id| child_id != id); }
+                if let Some(&parent_index) = self.id_to_index.get(&parent_id) {
+                    self.children[parent_index].retain(|&child_id| child_id != id);
+                }
             } else {
                 self.projects.remove(&id);
             }
@@ -128,6 +132,7 @@ impl FileStorage {
             self.ids.remove(index);
             self.names.remove(index);
             self.kinds.remove(index);
+            self.modified.remove(index);
             self.is_open.remove(index);
             self.is_saved.remove(index);
             self.on_hover.remove(index);
@@ -158,13 +163,68 @@ impl FileStorage {
         });
     }
 
-    pub fn get_children(&self, id: u32) -> Vec<u32> {
-        let Some(&index) = self.id_to_index.get(&id) else { return Vec::new(); };
+    pub fn sort_directory(&mut self, parent_id: u32) {
+        let Some(&index) = self.id_to_index.get(&parent_id) else {
+            return;
+        };
 
-        let mut children: Vec<u32> = self.children[index].iter().copied().collect();
+        let mut children = std::mem::take(&mut self.children[index]);
+
         self.sort_children(&mut children);
+        self.children[index] = children;
+    }
+    
 
-        children
+    pub fn get_children(&self, id: u32) -> Vec<u32> {
+        let Some(&index) = self.id_to_index.get(&id) else {
+            return Vec::new();
+        };
+
+        self.children[index].clone()
+    }
+
+    pub fn get_child(&self, parent_id: u32, child_index: usize) -> Option<u32> {
+        let parent_index = *self.id_to_index.get(&parent_id)?;
+        self.children[parent_index].get(child_index).copied()
+    }
+
+    pub fn get_modified(&self, id: u32) -> bool {
+        self.id_to_index.get(&id).map(|&index| self.modified[index]).unwrap_or(false)
+    }
+
+    pub fn set_modified(&mut self, id: u32, value: bool) {
+        if let Some(&index) = self.id_to_index.get(&id) {
+            self.modified[index] = value;
+        }
+    }
+
+    pub fn set_parent(&mut self, parent_id: u32, child_id: u32) {
+        if let Some(&index) = self.id_to_index.get(&child_id) {
+            if self.id_to_index.contains_key(&parent_id) { self.parents[index] = Some(parent_id); }
+        }
+    }
+
+    pub fn add_child(&mut self, parent_id: u32, child_id: u32) {
+        let Some(&parent_index) = self.id_to_index.get(&parent_id) else {
+            return;
+        };
+
+        if !self.id_to_index.contains_key(&child_id) { return; }
+        let children = &self.children[parent_index];
+
+        if children.contains(&child_id) { return; }
+        self.children[parent_index].push(child_id);
+    }
+
+    pub fn get_child_index(&self, parent_id: u32, child_id: u32) -> Option<usize> {
+        let parent_index = *self.id_to_index.get(&parent_id)?;
+
+        self.children[parent_index].iter().position(|&id| id == child_id)
+    }
+
+    pub fn remove_child(&mut self, parent_id: u32, child_id: u32) {
+        let Some(&parent_index) = self.id_to_index.get(&parent_id) else { return; };
+        self.children[parent_index].retain(|&id| id != child_id);
     }
 
     pub fn open_directory(&mut self, id: u32) {
@@ -234,6 +294,12 @@ impl FileStorage {
         }
     }
 
+    pub fn set_name(&mut self, id: u32, new_name: String) {
+        if let Some(&index) = self.id_to_index.get(&id) {
+            self.names[index] = new_name;
+        }
+    }
+
     pub fn get_name(&self, id: u32) -> Option<String> {
         let index = *self.id_to_index.get(&id)?;
         Some(self.names[index].clone())
@@ -292,12 +358,17 @@ impl FileStorage {
         }
     }
 
+    
     pub fn clear_selected_elements(&mut self) {
         self.selected_elements.clear();
     }
 
     pub fn get_selected_elements(&self) -> Vec<u32> {
         self.selected_elements.iter().copied().collect()
+    }
+
+    pub fn has_selected_elements(&self) -> bool {
+        !self.selected_elements.is_empty()
     }
 
     pub fn add_copied_element(&mut self, id: u32) {
@@ -330,6 +401,10 @@ impl FileStorage {
         }
     }
 
+    pub fn remove_selected_element(&mut self, id: u32) {
+        self.selected_elements.remove(&id);
+    }
+
     pub fn is_selected(&self, id: u32) -> bool {
         self.selected_elements.contains(&id)
     }
@@ -357,6 +432,7 @@ impl FileStorage {
         self.ids.clear();
         self.names.clear();
         self.kinds.clear();
+        self.modified.clear();
         self.path.clear();
 
         self.is_open.clear();

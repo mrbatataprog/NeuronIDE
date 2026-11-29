@@ -1,10 +1,12 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Package } from "./explorer";
-import { RustFileEntry } from "./explorer";
+import { RustFileEntry, ExplorerFsEvent } from "./explorer";
 import { FileType } from "./explorer";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export class BackendAPI {
+    private watcherUnlisten?: UnlistenFn;
+
     public async ReadFile(path: string, lastPosition: number, load: number): Promise<Package> {
         return invoke<Package>("read_file", {
             path,
@@ -162,5 +164,19 @@ export class BackendAPI {
 
     public RemoveRecent(path: string) {
         return invoke("remove_recent", { path });
+    }
+
+    public async StartWatcher(path: string, onChange: (event: ExplorerFsEvent) => void): Promise<void> {
+        this.watcherUnlisten?.();
+        this.watcherUnlisten = await listen<ExplorerFsEvent>("explorer-watchdog", (event) => onChange(event.payload));
+
+        await invoke("start_explorer_watch", { path });
+    }
+
+    public async StopWatcher(): Promise<void> {
+        await invoke("stop_explorer_watch");
+
+        this.watcherUnlisten?.();
+        this.watcherUnlisten = undefined;
     }
 }

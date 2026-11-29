@@ -12,6 +12,13 @@ export class FileStorage {
         wasm.__wbg_filestorage_free(ptr, 0);
     }
     /**
+     * @param {number} parent_id
+     * @param {number} child_id
+     */
+    add_child(parent_id, child_id) {
+        wasm.filestorage_add_child(this.__wbg_ptr, parent_id, child_id);
+    }
+    /**
      * @param {number} id
      */
     add_copied_element(id) {
@@ -92,6 +99,24 @@ export class FileStorage {
         return v1;
     }
     /**
+     * @param {number} parent_id
+     * @param {number} child_index
+     * @returns {number | undefined}
+     */
+    get_child(parent_id, child_index) {
+        const ret = wasm.filestorage_get_child(this.__wbg_ptr, parent_id, child_index);
+        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    }
+    /**
+     * @param {number} parent_id
+     * @param {number} child_id
+     * @returns {number | undefined}
+     */
+    get_child_index(parent_id, child_id) {
+        const ret = wasm.filestorage_get_child_index(this.__wbg_ptr, parent_id, child_id);
+        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
+    }
+    /**
      * @param {number} id
      * @returns {Uint32Array}
      */
@@ -153,6 +178,14 @@ export class FileStorage {
      */
     get_loaded(id) {
         const ret = wasm.filestorage_get_loaded(this.__wbg_ptr, id);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} id
+     * @returns {boolean}
+     */
+    get_modified(id) {
+        const ret = wasm.filestorage_get_modified(this.__wbg_ptr, id);
         return ret !== 0;
     }
     /**
@@ -222,6 +255,13 @@ export class FileStorage {
         return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
     }
     /**
+     * @returns {boolean}
+     */
+    has_selected_elements() {
+        const ret = wasm.filestorage_has_selected_elements(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * @param {number} id
      * @returns {boolean}
      */
@@ -264,10 +304,23 @@ export class FileStorage {
         wasm.filestorage_open_directory(this.__wbg_ptr, id);
     }
     /**
+     * @param {number} parent_id
+     * @param {number} child_id
+     */
+    remove_child(parent_id, child_id) {
+        wasm.filestorage_remove_child(this.__wbg_ptr, parent_id, child_id);
+    }
+    /**
      * @param {number} id
      */
     remove_element(id) {
         wasm.filestorage_remove_element(this.__wbg_ptr, id);
+    }
+    /**
+     * @param {number} id
+     */
+    remove_selected_element(id) {
+        wasm.filestorage_remove_selected_element(this.__wbg_ptr, id);
     }
     /**
      * @param {number} id
@@ -290,8 +343,38 @@ export class FileStorage {
      * @param {number} id
      * @param {boolean} value
      */
+    set_modified(id, value) {
+        wasm.filestorage_set_modified(this.__wbg_ptr, id, value);
+    }
+    /**
+     * @param {number} id
+     * @param {string} new_name
+     */
+    set_name(id, new_name) {
+        const val2 = +id;
+        const ptr0 = passStringToWasm0(new_name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.filestorage_set_name(this.__wbg_ptr, val2, ptr0, len0);
+    }
+    /**
+     * @param {number} id
+     * @param {boolean} value
+     */
     set_open(id, value) {
         wasm.filestorage_set_open(this.__wbg_ptr, id, value);
+    }
+    /**
+     * @param {number} parent_id
+     * @param {number} child_id
+     */
+    set_parent(parent_id, child_id) {
+        wasm.filestorage_set_parent(this.__wbg_ptr, parent_id, child_id);
+    }
+    /**
+     * @param {number} parent_id
+     */
+    sort_directory(parent_id) {
+        wasm.filestorage_sort_directory(this.__wbg_ptr, parent_id);
     }
 }
 if (Symbol.dispose) FileStorage.prototype[Symbol.dispose] = FileStorage.prototype.free;

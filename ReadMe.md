@@ -28,7 +28,7 @@ NeuronIDE comes with multiple built-in tools made and designed to boost your dev
 ## Resources - Compatibility
 NeuronIDE designed with the goal of being efficient and uses less resoures possible. Including:
 
-- **Cross-Platform compatibility **: You can run NeuronIDE smoothly on any operating system via web view, using [Tauri backend](). Support for Phones coming soon for both Android and coming for IOS soon.
+- **Cross-Platform compatibility **: You can run NeuronIDE smoothly on any operating system via web view, using [Tauri backend](./src-tauri/). Support for Phones coming soon for both Android and coming for IOS soon.
 
 - ** Resource Efficiency**: Being efficient to use as few resources as possible and causes no performance loss. Uses as little memory as possible under heavy load and mainly focuses on GPU rendering.
 
@@ -44,7 +44,7 @@ Getting started with NeuronIDE Installation. Follow the installation steps. in c
 Supported operating systems for this current version is: Windows. Coming for other operating systems soon, as intended! IDE is able to work on low-end devices too.
 
 
-- **Download the installer**: Install the installer file from: [Installion Link]() and select your OS and version. To select a older version installer via [All versions]().
+- **Download the installer**: Install the installer file from: [Installion Link]() and select your OS and version. To select a older version installer via [All versions](https://github.com/mrbatataprog/NeuronIDE/tags).
 - **Open the installer**: After the installion. Open the file and continue with the installation:
 
 
@@ -121,4 +121,4 @@ NeuronIDE uses MIT licences, which allow you to copy/use or modify the code with
 
 > Happy coding! And Good luck on your jerny!
 
-|| Version: Pre-Alpha 2.0.0 Release date: 11/25/2026
+|| Version: Pre-Alpha 2.25.0 Release date: 11/29/2026

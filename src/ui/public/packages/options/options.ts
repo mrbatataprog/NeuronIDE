@@ -33,14 +33,18 @@ export function ListenToOptions(entry: FileEntry, file: FileManager, popup: HTML
     };
 
     const CheckPasted = async (): Promise<void> => {
-        if (file.getSelectedElements().length > 1) { paste.style.opacity = "0.6"; file.pasteAvaiable(false); return; }
-        if (await file.HandleSubFolder(entry.id)) { paste.style.opacity = "0.6"; file.pasteAvaiable(false); return; }
-        if (!(await file.getMoved())) { paste.style.opacity = "0.6"; file.pasteAvaiable(false); return; }
+        const hasSubFolder = await file.HandleSubFolder(entry.id);
+        const hasMoved = !(await file.getMoved());
+        const hasSameName = await file.HasElements(entry.id ?? 0);
 
-
-        paste.style.opacity = "1";
+        if (hasSubFolder || hasMoved || hasSameName) {
+            paste.style.opacity = "0.6";
+            file.pasteAvaiable(false);
+            return;
+        }
 
         file.pasteAvaiable(true);
+        paste.style.opacity = "1";
     };
 
     const handleCutClick = async (): Promise<void> => {

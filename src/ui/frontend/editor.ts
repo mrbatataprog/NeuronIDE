@@ -135,9 +135,8 @@ type ParseUpdate = {
 
 type Offset = {
     start: number,
-    end: number,  
+    end: number,
 }
-
 
 export class EditorModel {
     private editor!: Editor;
@@ -151,19 +150,33 @@ export class EditorModel {
     private measureContext = document.createElement("canvas").getContext("2d");
     private MouseTime?: Date;
 
-   private visibleLines = new Map<number, HTMLElement>();
+    private visibleLines = new Map<number, HTMLElement>();
     private visibleSidebarLines = new Map<number, HTMLElement>();
     private space: Map<number, number> = new Map();
     private textMate = new TextMateHighlighter();
     private lineStates = new Map<number, vscodeTextmate.StateStack>();
+
+    private scrollFrame: number | null = null;
+    private lineElement!: HTMLElement;
+    private columnElement!: HTMLElement;
+    private lineEndingElement!: HTMLElement;
+    private encodingElement!: HTMLElement;
+    private languageElement!: HTMLElement;
+    private languageIconElement!: HTMLImageElement;
 
     public async init() {
         await init();
 
         await this.textMate.initialize();
 
-        this.editor = new Editor();
+        this.lineElement = document.getElementById("line")!;
+        this.columnElement = document.getElementById("column")!;
+        this.lineEndingElement = document.getElementById("line-ending")!;
+        this.encodingElement = document.getElementById("encoding")!;
+        this.languageElement = document.getElementById("language")!;
+        this.languageIconElement = document.getElementById("language-icon") as HTMLImageElement;
 
+        this.editor = new Editor();
         this.SelectedLine = { line: 1, col: 0 };
         this.tokens = new Map();
         this.addIndex = new Map();
@@ -188,8 +201,7 @@ export class EditorModel {
         const previousState = line === 0 ? vscodeTextmate.INITIAL : this.lineStates.get(line - 1) ?? vscodeTextmate.INITIAL;
         const result = this.textMate.tokenizeLine(updatedLine, previousState);
 
-        this.tokens.set(line,
-            result.tokens.map((token) => ({
+        this.tokens.set(line, result.tokens.map((token) => ({
                 name: token.cssClass,
                 cssClass: token.cssClass,
                 text: updatedLine.slice(token.startIndex, token.endIndex),
@@ -218,10 +230,12 @@ export class EditorModel {
 
     private ResetCaretBlink() {
         caret.classList.add("no-blink");
+        requestAnimationFrame(() => { caret.classList.remove("no-blink"); });
+    }
 
-        requestAnimationFrame(() => {
-        caret.classList.remove("no-blink");
-        });
+    private UpdateCursorPosition(): void {
+        this.lineElement.textContent = String(this.SelectedLine.line);
+        this.columnElement.textContent = String(this.SelectedLine.col);
     }
 
     private SetCursorLine(line: number, toEnd = true) {
@@ -232,6 +246,7 @@ export class EditorModel {
         this.SelectedLine.text = lineText;
         this.SelectedLine.offset = this.editor.line_to_char(line - 1);
         this.SelectedLine.col = toEnd ? lineText.length : Math.min(this.SelectedLine.col, lineText.length);
+        
     }
 
     private HandleArrows(key: string): boolean {
@@ -304,7 +319,7 @@ export class EditorModel {
             event.preventDefault();
 
             this.RenderModifiedLines("    ");
-            this.SelectedLine.col += "    ".length;
+            this.SelectedLine.col += 4;
 
             this.RenderCursor();
             return;
@@ -425,78 +440,81 @@ export class EditorModel {
         });
 
         scroll.addEventListener("scroll", () => {
-            const lineHeight = 21;
-            const preLoad = 25;
-            const totalLines = this.editor.line_count();
+            if (this.scrollFrame !== null) return;
 
-            const firstVisibleLine = Math.max(0, Math.floor(scroll.scrollTop / lineHeight) - preLoad);
-            const lastVisibleLine = Math.min(totalLines, Math.ceil((scroll.scrollTop + scroll.clientHeight) / lineHeight) + preLoad);
-            const visibleLines = new Set<number>();
+            this.scrollFrame = requestAnimationFrame(() => {
+                this.scrollFrame = null;
 
-            let i = 0;
+                const lineHeight = 21;
+                const preLoad = 25;
+                const totalLines = this.editor.line_count();
 
-            for (let line = firstVisibleLine; line < lastVisibleLine; line++) {
-                visibleLines.add(line);
+                const firstVisibleLine = Math.max(0, Math.floor(scroll.scrollTop / lineHeight) - preLoad);
+                const lastVisibleLine = Math.min(totalLines, Math.ceil((scroll.scrollTop + scroll.clientHeight) / lineHeight) + preLoad);
+                const visibleLines = new Set<number>();
 
-                if (this.visibleLines.has(line)) {
-                    continue;
+                for (let line = firstVisibleLine; line < lastVisibleLine; line++) {
+                    visibleLines.add(line);
+
+                    if (this.visibleLines.has(line)) {
+                        continue;
+                    }
+    
+                    const capture = this.tokens.get(line);
+                    const lineText = this.editor.get_line(line) ?? "";
+
+                    if (!capture) {
+                        const previousState = line === 0 ? vscodeTextmate.INITIAL : this.lineStates.get(line - 1) ?? vscodeTextmate.INITIAL;
+                        const result = this.textMate.tokenizeLine(lineText, previousState);
+
+                        this.tokens.set(
+                            line,
+                            result.tokens.map(token => ({
+                            name: token.cssClass,
+                            cssClass: token.cssClass,
+                            text: lineText.slice(token.startIndex, token.endIndex),
+                            startIndex: token.startIndex,
+                            endIndex: token.endIndex,
+                            line,
+                            }))
+                        );
+
+                        this.lineStates.set(line, result.state);
+                    }
+
+                    const element = this.RenderLine(lineText, line, this.GetCapturesForLine(line).captures);
+
+                    element.dataset.line = String(line);
+                    this.visibleLines.set(line, element);
+
+                    this.InsertLineInOrder(content, element, line);
+                    const sidebarElement = this.CreateLineNumber(line);
+                    sidebarElement.dataset.line = String(line);
+
+                    this.visibleSidebarLines.set(line, sidebarElement);
+                    this.InsertLineInOrder(sidelines, sidebarElement, line);
+                    this.RenderGuideLines(line, lineText);
                 }
 
-                
-                const capture = this.tokens.get(line);
-                const lineText = this.editor.get_line(line) ?? "";
+                for (const [line, element] of this.visibleLines) {
+                    if (!visibleLines.has(line)) {
+                        element.remove();
+                        this.visibleLines.delete(line);
 
-                if (!capture) {
-                    const previousState = line === 0 ? vscodeTextmate.INITIAL : this.lineStates.get(line - 1) ?? vscodeTextmate.INITIAL;
-                    const result = this.textMate.tokenizeLine(lineText, previousState);
-
-                    this.tokens.set(
-                        line,
-                        result.tokens.map(token => ({
-                        name: token.cssClass,
-                        cssClass: token.cssClass,
-                        text: lineText.slice(token.startIndex, token.endIndex),
-                        startIndex: token.startIndex,
-                        endIndex: token.endIndex,
-                        line,
-                        }))
-                    );
-
-                    this.lineStates.set(line, result.state);
+                        this.visibleSidebarLines.get(line)?.remove();
+                        this.visibleSidebarLines.delete(line);
+                    }
                 }
 
-                const element = this.RenderLine(lineText, line, this.GetCapturesForLine(line).captures);
+                content.style.paddingTop = `${firstVisibleLine * lineHeight}px`;
+                content.style.paddingBottom = `${Math.max(0, totalLines - lastVisibleLine) * lineHeight}px`;
 
-                element.dataset.line = String(line);
-                this.visibleLines.set(line, element);
+                sidelines.style.transform = `translateY(${-scroll.scrollTop}px)`;
+                sidelines.style.paddingTop = `${firstVisibleLine * lineHeight + 5}px`;
+                sidelines.style.paddingBottom = `${Math.max(0, totalLines - lastVisibleLine) * lineHeight}px`;
 
-                this.InsertLineInOrder(content, element, line);
-                const sidebarElement = this.CreateLineNumber(line);
-                sidebarElement.dataset.line = String(line);
-
-                this.visibleSidebarLines.set(line, sidebarElement);
-                this.InsertLineInOrder(sidelines, sidebarElement, line);
-                this.RenderGuideLines(line, lineText);
-            }
-
-            for (const [line, element] of this.visibleLines) {
-                if (!visibleLines.has(line)) {
-                    element.remove();
-                    this.visibleLines.delete(line);
-
-                    this.visibleSidebarLines.get(line)?.remove();
-                    this.visibleSidebarLines.delete(line);
-                }
-            }
-
-            content.style.paddingTop = `${firstVisibleLine * lineHeight}px`;
-            content.style.paddingBottom = `${Math.max(0, totalLines - lastVisibleLine) * lineHeight}px`;
-
-            sidelines.style.transform = `translateY(${-scroll.scrollTop}px)`;
-            sidelines.style.paddingTop = `${firstVisibleLine * lineHeight + 5}px`;
-            sidelines.style.paddingBottom = `${Math.max(0, totalLines - lastVisibleLine) * lineHeight}px`;
-
-            this.RenderCursor();
+                this.RenderCursor();
+            });
         });
     }
 
@@ -732,8 +750,10 @@ export class EditorModel {
         this.SelectedLine.line
 
         if (caret.parentElement !== content) {
-        content.appendChild(caret);
+            content.appendChild(caret);
         }
+
+        this.UpdateCursorPosition();
     }
 
     private RenderGuideLines(line: number, text: string) {
@@ -827,6 +847,21 @@ export class EditorModel {
         this.lineStates.clear();
         this.addIndex.clear();
         this.SelectedLine = { line: 1, col: 0, offset: 0, text: "" };
+
+        this.lineElement.textContent = "1";
+        this.columnElement.textContent = "0";
+
+        if (this.scrollFrame !== null) {
+            cancelAnimationFrame(this.scrollFrame);
+            this.scrollFrame = null;
+        }
+
+        this.measureFont = "";
+
+        this.lineEndingElement.textContent = "";
+        this.encodingElement.textContent = "";
+        this.languageElement.textContent = "";
+        this.languageIconElement.removeAttribute("src");
 
         const charCount = this.editor.char_count();
         this.editor.delete(0, charCount);

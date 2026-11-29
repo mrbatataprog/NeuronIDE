@@ -129,14 +129,13 @@
       </div>
 
         <div class="info_others">
-          <span>LF</span>
-          <span>UTF-8</span>
-          <span>TypeScript</span>
-          <img src="./icons/languages/ts.svg">
+            <span id="line-ending">LF</span>
+            <span id="encoding">UTF-8</span>
+            <span id="language">TypeScript</span>
+            <img id="language-icon" src="./icons/languages/ts.svg">
+            <div class="separator"></div>
 
-          <div class="separator"></div>
-
-          <span>Ln 1, Col 0</span>
+            <span>Ln <span id="line">1</span>, Col <span id="column">0</span></span>
         </div>
       </div>
 
@@ -215,6 +214,6 @@
       </div>
       <script type="module" src="./init.ts"></script>
       </div>
-
+      <div class="ide_error_message"></div>
   </body>
 </html>

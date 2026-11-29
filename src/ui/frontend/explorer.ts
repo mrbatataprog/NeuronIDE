@@ -15,6 +15,11 @@ export type RustFileEntry = {
     kind: "Unknown" | "File" | "Directory";
 };
 
+export interface ExplorerFsEvent {
+    kind: string;
+    paths: string[];
+}
+
 export interface WorkOperation {
     path: string;
     limit: number;
@@ -69,6 +74,7 @@ export interface FileEntry {
     kind: FileType;
     parent: number | null;
     path?: string,
+    parent_path?: string,
     children?: Set<number>;
     loaded?: boolean;
     is_open: boolean;
@@ -114,6 +120,8 @@ export async function InitializeCore(): Promise<FileStorage> {
 
 export function GetName(path: string): string { return path.split(/[\\/]/).filter(Boolean).pop() ?? ""; }
 export function GetParts(path: string): string[] { return path.split(/[\\/]/).filter(Boolean); }
+export function GetParent(path: string): string { return path.split(/[\\/]/).filter(Boolean).slice(-2, -1)[0] ?? ""; }
+export function GetParentPath(path: string): string { return path.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]+$/, ""); }
 
 export abstract class FileManager {
     protected workers: WorkOperation[] = [];
@@ -139,6 +147,8 @@ export abstract class FileManager {
     protected renderedIds = new Set<number>();
     private previousScrollTop = 0;
 
+    private scrollFrame: number | null = null;
+
 
     constructor(
         protected readonly tree: HTMLElement,
@@ -151,8 +161,64 @@ export abstract class FileManager {
         this.storage = storage;
     }
 
-    public InitializeEvents(): void {
+    private onCreate = false;
+    private onMove = false;
+    private onRename = "";
+
+    private async HandleCreate(from_path: string, new_path: string) {
+        const parent = this.GetElementByName(GetParent(new_path ?? ""));                    
+        const type = await this.api.GetType([from_path]);
+
+        if (!parent) return;
+        if (!this.storage.get_open(parent.id ?? 0)) return;
+
+        switch (type[0]) {
+            case "Directory": await this.CreateFolder(parent.id ?? 0, GetName(new_path), false); break;
+            case "File": await this.CreateFile(parent.id ?? 0, GetName(new_path), false); break;
+        }
+
+        this.storage.sort_directory(parent.id ?? 0);
+    }
+
+    public async InitializeEvents(): Promise<void> {
         this.EventInput();
+
+        await this.api.StartWatcher(this.path, async (event) => {
+            for (const path of event.paths) {
+                if (event.kind === "deleted") { this.DeleteElementByPath(event.paths[0], false); this.onMove = true; continue; }
+                if (event.kind === "rename_from") { if (this.onCreate) { continue; } this.onRename = event.paths[0]; }
+                if (event.kind === "rename_to") {
+                    if (!this.onCreate && this.onRename) {
+                        const element = this.GetElementByName(GetName(this.onRename));
+                        if (element) { this.RenameElement(element.id ?? 0, GetName(event.paths[0]), false); }
+
+                        continue;
+                    }
+
+                    this.onCreate = false;
+                    this.HandleCreate(path, event.paths[0]);
+                    this.HandleScroll(true);
+                }
+    
+                if (event.kind === "created") {
+                    if (this.onMove) {
+                        this.HandleCreate(path, event.paths[0]);
+                        this.HandleScroll(true);
+                        return;
+                    }
+
+                    this.onCreate = true; 
+                    continue; 
+                }
+
+                const element = this.GetElementByName(GetName(path));
+
+                if (!element) { continue; }
+                if (!this.storage.get_open(element.parent ?? 0)) { continue; }
+
+                this.HandleScroll(true);
+            }
+        });
     }
 
     public GenerateId(): number {
@@ -182,9 +248,56 @@ export abstract class FileManager {
 
         return await this.InSubFolder(id);
     }
+        
+    public async HasElements(id: number): Promise<boolean> {
+        const children_count = this.storage.get_children_count(id);
+        if (children_count === 0) return false;
 
-    public getSelectedElements() {
-        return this.storage.get_selected_elements();
+        const elements: number[] = [];
+
+        for (const cutted of this.storage.get_cutted_elements()) {
+            const element = this.GetElement_(cutted);
+
+            if (!element || element.parent !== id) continue;
+
+            elements.push(cutted);
+        }
+
+        for (let child = 0; child < children_count; child++) {
+            const child_id = this.storage.get_child(id, child);
+            if (child_id === undefined) continue;
+
+            const childName = this.GetElement_(child_id)?.name;
+            if (!childName) continue;
+
+            const hasSameName = elements.some(elementId => this.GetElement_(elementId)?.name === childName);
+            if (hasSameName) return true;
+        }
+
+        const paths = await this.getMoved();
+        if (!paths?.paths) { return false; }
+
+        for (const path of paths.paths) {
+            const childName = GetName(path);
+            const parentId = this.GetParentID(path);            
+            if (!parentId) { continue; }
+
+            const childrenCount = this.storage.get_children_count(parentId);
+
+            for (let i = 0; i < childrenCount; i++) {
+                const childId = this.storage.get_child(parentId, i);
+                if (childId === undefined) continue;
+
+                const existingName = this.GetElement_(childId)?.name;
+                if (existingName === childName) { return true; }
+            }
+        }
+
+        return false;
+    }
+
+    public hasSelectedElements() {
+        return this.storage.has_selected_elements();
     }
 
     public async getMoved(): Promise<MoveElements | undefined> {
@@ -205,14 +318,13 @@ export abstract class FileManager {
         if (!moved) return;
 
         switch (moved.action) {
-            case "cut": this.MovedElementsByPath(moved.paths, to);
-            case "copy": this.CopyElementsByPath(moved.paths, to);
+            case "cut": this.MovedElementsByPath(moved.paths, to); break;
+            case "copy": this.CopyElementsByPath(moved.paths, to); break;
         }
     }
 
     public HandleCreateFolder(parentId: number): void {
         this.OpenFolder(parentId);
-
         const folder = this.dom.MakeFolder(parentId);
         if (!folder?.input) return;
 
@@ -226,8 +338,9 @@ export abstract class FileManager {
         const compare = (): boolean => {
             const name = folder.input?.value.trim() ?? "";
 
-            return Boolean(this.GetElementByName(name));
+            return Boolean(this.GetElementByName(name, parentId));
         };
+
         this.dom.CreateEntry(folder, "Directory", false, register, compare, () => { this.inCreate = false; });
         this.inCreate = true;
     }
@@ -249,7 +362,7 @@ export abstract class FileManager {
         const compare = (): boolean => {
             const name = file.input?.value.trim() ?? "";
 
-            return Boolean(this.GetElementByName(name));
+            return Boolean(this.GetElementByName(name, parentId));
         };
 
         this.dom.CreateEntry(file, "File", false, register, compare, () => { this.inCreate = false; });
@@ -278,7 +391,7 @@ export abstract class FileManager {
         const compare = (): boolean => {
             const name = input.input?.value.trim() ?? "";
 
-            return Boolean(this.GetElementByName(name));
+            return Boolean(this.GetElementByName(name, element.parent));
         };
 
         this.dom.CreateEntry(input, element.kind, true, register, compare, () => {});
@@ -300,8 +413,91 @@ export abstract class FileManager {
         this.api.NewWindow(this.GetPath_(id));
     }
 
-    private EventInput(): void {
-        this.scroll_frame.addEventListener("scroll", () => {
+    private isUnModifed(currentId: number) {
+        return this.storage.get_modified(currentId) === false && this.renderedIds.has(currentId);
+    }
+
+
+    public RemoveRenderedDescendants(parentId: number): void {
+        const count = this.storage.get_children_count(parentId) ?? 0;
+
+        for (let i = 0; i < count; i++) {
+            const childId = this.storage.get_child(parentId, i);
+            if (childId === undefined) continue;
+
+            this.renderedIds.delete(childId);
+            this.RemoveRenderedDescendants(childId);
+        }
+    }
+
+    private RenderAdjacentDirectory(adjacentId: number, currentIds: Set<number>): void {
+        if (this.storage.get_children_count(adjacentId) === 0 || !this.storage.get_open(adjacentId)) {
+            return;
+        }
+
+        console.log(`Rendering: ${adjacentId}`);
+        const children = this.RenderChildren(0, undefined, adjacentId, null);
+        if (children) {
+            children.children.forEach((child) => {
+                if (!child.element) return;
+
+                const id = Number(child.element.dataset.id);
+                const index = this.storage.get_child_index(adjacentId, id);
+
+                if (index === undefined) return;
+                child.index = index;
+            });
+
+            this.dom.AddChildren(adjacentId, children.children, null);
+            children.ids.forEach(id => currentIds.add(id));
+            children.ids.forEach(id => this.RenderAdjacentDirectory(id, currentIds));
+        }
+
+        this.storage.set_modified(adjacentId, false);
+    }
+
+    private RenderChildren(firstIndex: number = 0, lastIndex: number = 0, parentId = 0, appened: "Up" | "Down" | null): { children: { index: number; element: HTMLElement | null }[], ids: Set<number> } | undefined {
+        const currentIds = new Set<number>();
+        let Elements: { index: number; element: HTMLElement | null }[] = [];
+        let children_count = 0;
+        let count = 0;
+
+        if (parentId !== 0) {
+            children_count = this.storage.get_children_count(parentId) ?? 0;
+            if (children_count === 0) { return; }
+        }
+        const endIndex = lastIndex === 0 ? children_count : lastIndex;
+
+        for (let i = firstIndex; i < endIndex; i++) {
+            const currentId = this.storage.get_child(parentId, i);
+            let adjacentId = appened == null ? undefined : appened === "Down" ? (i + 1 < children_count ? this.storage.get_child(parentId, i + 1) : undefined) : (i > 0 ? this.storage.get_child(parentId, i - 1) : undefined);
+
+            if (currentId === undefined) continue; currentIds.add(currentId);
+            if (adjacentId !== undefined) { 
+                this.RenderAdjacentDirectory(count === 0 ? currentId : adjacentId, currentIds); 
+                this.RenderAdjacentDirectory(adjacentId, currentIds);
+            }
+
+            if (this.isUnModifed(currentId)) { Elements.push({ index: i, element: null }); continue;  }
+
+            const child = this.dom.RenderChild(currentId, parentId ?? this.storage.get_parent(currentId) ?? null, false);
+
+            if (!child) { continue };
+
+            this.storage.set_modified(currentId, false);
+            Elements.push({ index: i, element: child });
+            count++;
+        }
+
+        return { children: Elements, ids: currentIds };
+    }
+
+    public HandleScroll(force = false) {
+        if (this.scrollFrame !== null) return;
+
+        this.scrollFrame = requestAnimationFrame(() => {
+            this.scrollFrame = null;
+
             const rowHeight = 22;
             const buffer = 60;
 
@@ -311,39 +507,37 @@ export abstract class FileManager {
             const totalCount = this.storage.get_visible_count();
 
             const firstIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - buffer);
+            const visibleIndex = Math.floor(scrollTop / rowHeight);
             const lastIndex = Math.min(totalCount, Math.ceil((scrollTop + viewportHeight) / rowHeight) + buffer);
+            
+            if (!force && visibleIndex === this.previousScrollTop) { this.previousScrollTop = firstIndex; return; }
 
-            const currentIds = new Set<number>();
-            const fragment = document.createDocumentFragment();
             const direction = firstIndex < this.previousScrollTop ? "Up" : "Down";
+            const elements = this.RenderChildren(firstIndex, lastIndex, 1, direction);
 
-            for (let i = firstIndex; i < lastIndex; i++) {
-                const id = this.storage.get_visible_element(i);
-
-                if (id === undefined) continue;
-
-                currentIds.add(id);
-
-                if (this.renderedIds.has(id)) continue; 
-                const child = this.dom.RenderChild(id, this.storage.get_parent(id) ?? null, false);
-                if (child) { fragment.appendChild(child); }
-            }
+            if (!elements) { return; }
 
             for (const id of this.renderedIds) {
                 if (id === 1) continue;
 
-                if (!currentIds.has(id)) {
+                if (!elements.ids.has(id)) {
                     this.dom.UnrenderChild(id);
                     this.renderedIds.delete(id);
                 }
             }
 
-            this.dom.RenderAllChildren(1, fragment, direction);
-            this.renderedIds = currentIds;
+            this.dom.AddChildren(1, elements.children, direction);
+            this.renderedIds = elements.ids;
             this.previousScrollTop = firstIndex;
 
             this.tree.style.paddingTop = `${firstIndex * rowHeight}px`;
             this.tree.style.paddingBottom = `${Math.max(0, totalCount - lastIndex) * rowHeight}px`;
+        });
+    }
+
+    private EventInput(): void {
+        this.scroll_frame.addEventListener("scroll", () => {
+            this.HandleScroll();
         });
 
 
@@ -383,6 +577,7 @@ export abstract class FileManager {
                     this.OnFolderClick(id);
                 }
 
+                if (this.storage.is_selected(id)) { this.UnSelectElement(id); return; }
                 this.OnSelectElement(id);
             } else if (entry.classList.contains("file")) {
                 if (!event.ctrlKey) {
@@ -391,6 +586,7 @@ export abstract class FileManager {
                     this.tab.OpenTab(id);
                 }
 
+                if (this.storage.is_selected(id)) { this.UnSelectElement(id); return; }
                 this.OnSelectElement(id);
             }
         });
@@ -405,10 +601,7 @@ export abstract class FileManager {
             const id = entry ? Number(entry.dataset.id) : 0;
 
             if (!Number.isFinite(id) || id <= 0 || !this.storage.contains(id)) return;
-
-            if (this.storage.get_selected_elements().length === 1) {
-                this.UnSelectAll();
-            }
+            if (this.hasSelectedElements()) { this.UnSelectAll(); }
 
             this.OnExitElementHover(this.inMenu, true);
             this.inMenu = id;
@@ -474,18 +667,22 @@ export abstract class FileManager {
     protected OnFolderClick(id: number): void {}
     protected OnFileClick(id: number, onCreate = false): void {}
     protected OnSelectElement(id: number): void {}
+    protected UnSelectElement(id: number): void {}
     protected OnElementHover(id: number): void {}
     protected OnExitElementHover(id: number, overwrite = false): void {}
-    protected RenameElement(id: number, newName: string): void {}
+    protected RenameElement(id: number, newName: string, rename = true): void {}
     protected UnSelectAll(): void {}
 
     protected async MovedElementsByPath(paths: string[], to: number): Promise<void> {}
     protected async CopyElementsByPath(paths: string[], to: number): Promise<void> {}
     protected async CopyElements(): Promise<void> {}
     protected async DeleteElement(): Promise<void> {}
+    protected async DeleteElementByPath(path: string, deletes?: boolean): Promise<void> {}
 
-    protected abstract CreateFolder(parentId: number, name: string): Promise<number>;
-    protected abstract CreateFile(parentId: number,name: string): Promise<number>;
+    
+    protected abstract GetParentID(from: string): number | undefined;
+    protected abstract CreateFolder(parentId: number, name: string, create?: boolean): Promise<number>;
+    protected abstract CreateFile(parentId: number,name: string, create?: boolean): Promise<number>;
     protected abstract InSubFolder(id: number): Promise<boolean | undefined>;
     protected abstract ReadClipboard(): Promise<MoveElements | undefined>;
     protected abstract GetElement_(id: number, is_project?: boolean): FileEntry | undefined;
@@ -499,12 +696,27 @@ export class ExplorerModel extends FileManager {
     }
 
     protected GetElementByName(name: string | undefined, parentId: number | null = null): FileEntry | undefined {
-        if (!name) return undefined;
+        if (!name) return ;
+        if (parentId !== null) {
+            console.log(`Checking folder: ${parentId}`);
+            const children = this.storage.get_children_count(parentId);
 
-        // Check this
-        const ids = parentId !== null ? this.storage.get_children(parentId) : this.storage.get_all_ids();
+            for (let child = 0; child < children; child++) {
+                const id = this.storage.get_child(parentId, child);
+                const element = this.GetElement_(id ?? 0);
 
-        for (const id of ids) {
+                if (!element) continue;
+                if (element.name === name) return element;
+            }
+
+            return;
+        }
+
+        const children = this.storage.get_all_ids();
+
+        for (const id of children) {
+            if (id === undefined) continue;
+
             const element = this.GetElement(id);
 
             if (!element) continue;
@@ -514,7 +726,6 @@ export class ExplorerModel extends FileManager {
         return;
     }
     
-
     public setPath(path: string) {
         SetPath(path);
         this.path = path;
@@ -565,69 +776,119 @@ export class ExplorerModel extends FileManager {
 
         await this.api.CopyElements(paths, targetPath);
 
-        for (let i = 0; i < paths.length; i++) {
-            const path = paths[i];
+        for (const path of paths) {
+            try {
+                await this.api.CopyElements([path], targetPath);
+            } catch (error) {
+                console.error("Failed to copy element:", error); continue;
+            }
+
             const name = GetName(path);
+            const kind = await this.api.GetType([path]);
 
-            const source = this.GetElementByName(name);
-            const kind = source?.kind ?? types[i];
-
-            const kindValue = kind === "File" ? 0 : kind === "Directory" ? 1 : 2;
-            const id = this.storage.add_element(name, kindValue, to);
-
-            if (kind === "Directory") {
-                this.storage.set_loaded(id, false);
-                this.storage.set_open(id, false);
+            switch (kind[0]) {
+                case "Directory": this.CreateFolder(to, name, false); break;
+                case "Directory": this.CreateFile(to, name, false); break;
             }
         }
 
-        this.dom.RenderChildren(to, this.SortElements(to));
+        this.storage.sort_directory(to);
+        this.HandleScroll(true);
+    }
+
+    protected override GetParentID(from: string): number | undefined {
+        const parentPath = GetParentPath(from);
+        if (!parentPath) return undefined;
+
+        const parentName = GetName(parentPath);
+        const grandParentPath = GetParentPath(parentPath);
+        const grandParentName = GetName(grandParentPath);
+
+        const grandParent = this.GetElementByName(grandParentName);
+        const parent = this.GetElementByName(parentName, grandParent?.id ?? null);
+
+        return parent?.id;
     }
 
     protected override async MovedElementsByPath(paths: string[], to: number): Promise<void> {
+        console.log(`Move elements`);
         this.storage.clear_copied_elements();
 
         const target_path = this.GetPath(to);
         const target_element = this.GetElement(to);
 
-        let lastIndex = 0;
         let affectedParents: number[] = [];
 
-        this.api.MoveElements(paths, target_path);
-
         for (const path of paths) {
-            const name = GetName(path);
-            let id = 0;
+            const main = this.GetElement(1);
+            if (!main) continue;
+            if (path.includes(main.name)) {
+                const element = this.GetElementByName(GetName(path), this.GetParentID(path));
 
-            const element = this.GetElementByName(name);
-            if (!element || !target_element || !element.element) continue;
-            const parent = this.GetElement(element.parent ?? -1);
-            if (!parent) continue;
+                if (!element) { console.log("element is undefined"); continue; }
+                if (!target_element) { console.log("target_element is undefined"); continue; }
+                if (!element.element) { console.log("element.element is undefined"); continue; }
 
-            id = element.id!;
+                const oldParentId = element.parent;
+                if (oldParentId == null) continue;
 
-            target_element.children ??= new Set<number>();
-            parent.children?.delete(id);
+                const id = element.id!;
+                try {
+                    await this.api.MoveElements([path], target_path);
+                } catch (error) {
+                    console.error("Failed to move element:", path, error);
+                    continue;
+                }
 
-            element.element.style.opacity = "1";
-            element.parent = to;
-            target_element.children.add(id);
-            
-            affectedParents.push(parent.id ?? -1);
-            affectedParents.push(target_element.id ?? -1);
-   
-            lastIndex += 1;
+                this.storage.remove_child(oldParentId, id);
+                this.storage.set_parent(to, id);
+                this.storage.add_child(to, id);
+
+                element.parent = to;
+                element.element.style.opacity = "1";
+
+                affectedParents.push(oldParentId);
+                affectedParents.push(to);
+                
+                continue;
+            }
+
+            const types = await this.api.GetType([path]);
+            const type = types[0];
+
+            switch (type) {
+                case "Directory": await this.api.CreateFolder(target_path, GetName(path)); break;
+                case "File": await this.api.CreateFile(target_path, GetName(path)); break;
+            }
+
+            affectedParents.push(to);
+            await this.api.MoveElements([path], target_path);
         }
-        
+
         for (const parentId of affectedParents) {
-            this.dom.RenderChildren(parentId, this.SortElements(parentId));
+            this.storage.sort_directory(parentId);
         }
 
-        this.dom.RenderChildren(to, this.SortElements(to));
+        this.HandleScroll(true);
+    }
+
+    protected override async DeleteElementByPath(path: string, deletes: boolean = true): Promise<void> {
+        if (deletes) {
+            await this.api.DeleteElement(path).catch((error) => {
+                console.error("Deletion failed:", error);
+            });
+        }
+
+        const element = this.GetElementByName(GetName(path), this.GetParentID(path))
+        if (!element) return;
+
+        this.storage.remove_element(element.id ?? 0);
+        this.HandleScroll(true);
     }
 
     protected override async DeleteElement(): Promise<void> {
         for (const id of this.storage.get_selected_elements()) {
+            console.log(`Deleting: ${id}`);
             const parent = this.GetElement(id); if (!parent) { return; }
             const path = this.GetPath(id);
             const elements: number[] = [];
@@ -660,8 +921,10 @@ export class ExplorerModel extends FileManager {
             parent.element?.remove();
             this.storage.remove_element(id);
         }
+
+        this.HandleScroll(true);
     }
- 
+
     protected override OnFolderClick(id: number): void {
         const entry = this.GetElement(id);
 
@@ -677,9 +940,13 @@ export class ExplorerModel extends FileManager {
         }
 
         if (isOpen) {
-            this.dom.UnrenderChildren(id);
             this.storage.close_directory(id);
-            this.UpdateScrollHeight();
+            this.storage.set_modified(id, true);
+            this.dom.UnrenderChildren(id);
+            this.RemoveRenderedDescendants(id);
+
+            this.tree.style.paddingTop = "0px";
+            this.tree.style.paddingBottom = "0px";
         } else {
             this.QueueScan(this.GetPath(id), 50, id);
         }
@@ -700,46 +967,48 @@ export class ExplorerModel extends FileManager {
     }
 
     protected override OnSelectElement(id: number): void {
-        const element = this.GetElement(id);
-        if (!element) return;
-
-        const row = this.GetElementRow(element);
+        const row = this.GetElementRow(id);
         if (!row) return;
 
         row.style.backgroundColor = "rgba(27, 76, 145, 0.15)";
         this.storage.add_selected_element(id);
     }
 
+    protected override UnSelectElement(id: number) {
+        this.storage.remove_selected_element(id);
+        const row = this.GetElementRow(id);
+        if (!row) return;
+        if (this.storage.get_open(id) && this.storage.get_kind(id) === 0) {
+            row.style.backgroundColor = "rgba(75, 85, 99, 0.15)"
+            return;
+        }
+
+        row.style.backgroundColor = "";
+    }
+
     protected override OnExitElementHover(id: number, overwrite = false): void {
-        const element = this.GetElement(id);
-        if (!element) return;
+        const row = this.GetElementRow(id);
 
         if (this.storage.is_selected(id)) return;
         if (this.storage.is_cutted(id)) return;
-
-        const row = this.GetElementRow(element);
         if (!row) return;
 
         if (this.inMenu === id && overwrite === false) return;
 
         const isOpen = this.storage.get_open(id);
-
-        row.style.backgroundColor = element.kind === "File" && isOpen ? "rgba(75, 85, 99, 0.15)" : "";
+        row.style.backgroundColor = this.storage.get_kind(id) === 0 && isOpen ? "rgba(75, 85, 99, 0.15)" : "";
     }
 
-    protected override OnElementHover(id: number): void {
-        const element = this.GetElement(id);
-        if (!element) return;
+    protected override OnElementHover(id: number): void {        
+        const row = this.GetElementRow(id);
 
         if (this.storage.is_selected(id)) return;
-
-        const row = this.GetElementRow(element);
         if (!row) return;
 
         row.style.backgroundColor = "rgba(59, 130, 246, 0.12)";
     }
 
-    protected override async RenameElement(id: number, newName: string): Promise<void> {
+    protected override async RenameElement(id: number, newName: string, rename = true): Promise<void> {
         const entry = this.GetElement(id);
 
         if (!entry || entry.parent === null) return;
@@ -747,8 +1016,7 @@ export class ExplorerModel extends FileManager {
         newName = newName.trim();
 
         if (!newName || newName === entry.name) return;
-
-        await this.api.RenameElement(this.GetPath(id), newName);
+        if (rename) { await this.api.RenameElement(this.GetPath(id), newName); }
 
         const dom = this.dom.GetDOM(id);
 
@@ -758,6 +1026,7 @@ export class ExplorerModel extends FileManager {
         dom.icon.src = entry.kind === "Directory" ? this.dom.GetFolderIcon(newName) : this.dom.GetFileIcon(newName);
         dom.element.dataset.name = newName;
 
+        this.storage.set_name(id, newName);
         this.tab.RenderTabs();
     }
 
@@ -765,8 +1034,8 @@ export class ExplorerModel extends FileManager {
         const previousCutIds = this.storage.get_cutted_elements();
 
         for (const id of previousCutIds) {
-            const element = this.GetElement(id);      if (!element) continue;
-            const row = this.GetElementRow(element);  if (!row) continue;
+            const row = this.GetElementRow(id);  
+            if (!row) continue;
 
             row.style.opacity = "1";
         }
@@ -788,16 +1057,12 @@ export class ExplorerModel extends FileManager {
             return;
         }
 
-        for (const id of elements) {
+        for (const id of elements) {            
+            const row = this.GetElementRow(id);
             this.storage.add_cutted_element(id);
 
-            if (id === this.opened_file) continue;
-
-            const element = this.GetElement(id);
-            if (!element) continue;
-
-            const row = this.GetElementRow(element);
             if (!row) continue;
+            if (id === this.opened_file) continue;
 
             row.style.opacity = "0.6";
         }
@@ -845,14 +1110,9 @@ export class ExplorerModel extends FileManager {
         const selectedIds = this.storage.get_selected_elements();
 
         for (const id of selectedIds) {
-            const element = this.GetElement(id);
-            if (!element) continue;
+            const row = this.GetElementRow(id);
 
-            if (element.is_open && element.kind === "File") {
-                continue;
-            }
-
-            const row = this.GetElementRow(element);
+            if (this.storage.get_open(id) === true && this.storage.get_kind(id) === 0) continue;
             if (!row) continue;
 
             row.style.backgroundColor = "";
@@ -977,7 +1237,7 @@ export class ExplorerModel extends FileManager {
     }
 
     private UpdateScrollHeight(): void {
-        this.scroll_frame.dispatchEvent(new Event("scroll"));
+        this.HandleScroll(true);
     }
 
     private SortElements(parentId: number): number[] {
@@ -989,8 +1249,9 @@ export class ExplorerModel extends FileManager {
 
         if (!dir || dir.kind !== "Directory") return;
         if (dir.loaded) {
-            this.dom.RenderChildren(parentId, this.SortElements(parentId).slice(0, 50));
             this.storage.open_directory(parentId);
+            this.storage.set_modified(parentId, true);
+            this.HandleScroll(true);
             this.UpdateScrollHeight();
             return;
         }
@@ -998,24 +1259,19 @@ export class ExplorerModel extends FileManager {
         void this.ScanDirectory(path, parentId);
     }
 
-    private async ScanDirectory(path: string, parentId: number): Promise<void> {
+    private async ScanDirectory(path: string, parentId: number, is_open = true): Promise<void> {
         try {
             const entries = await this.api.OpenDirectory(path, null);
             if (!entries) return;
 
-            this.ManageElements(parentId, entries);
-
-            const sortedElements = this.SortElements(parentId);
-
-            this.storage.open_directory(parentId);
-            this.dom.RenderChildren(parentId, sortedElements.slice(0, 50));
-            this.UpdateScrollHeight();
+            this.ManageElements(parentId, entries, is_open);
+            this.HandleScroll(true);
         } catch (error) {
             console.error(error);
         }
     }
 
-    private ManageElements(parentId: number, entries: RustFileEntry[]): void {
+    private ManageElements(parentId: number, entries: RustFileEntry[], is_open = true): void {
         const parent = this.GetElement(parentId);
         if (!parent || parent.kind !== "Directory") return;
 
@@ -1025,41 +1281,47 @@ export class ExplorerModel extends FileManager {
         }
 
         this.storage.set_loaded(parentId, true);
+        this.storage.set_modified(parentId, true);
+        this.storage.sort_directory(parentId);
+        if (is_open) { this.storage.open_directory(parentId); }
     }
 
-    public override async CreateFolder(parentId: number, name: string): Promise<number> {
+    public override async CreateFolder(parentId: number, name: string, create: boolean = true): Promise<number> {
         const parent = this.GetElement(parentId);
 
         if (!parent || parent.kind !== "Directory") {
             throw new Error(`Parent directory ${parentId} not found`);
         }
 
-        await this.api.CreateFolder(this.GetPath(parentId), name);
+        if (create) { await this.api.CreateFolder(this.GetPath(parentId), name); }
         const id = this.storage.add_element(name, 1, parentId);
 
         this.storage.set_loaded(parentId, true);
         this.storage.set_open(parentId, true);
+        this.storage.set_modified(parentId, true);
+        this.storage.sort_directory(parentId);
 
-        this.dom.RenderChildren(parentId, this.SortElements(parentId));
+        this.HandleScroll(true);
 
         return id;
     }
 
-    public override async CreateFile(parentId: number, name: string): Promise<number> {
+    public override async CreateFile(parentId: number, name: string, create: boolean = true): Promise<number> {
         const parent = this.GetElement(parentId);
 
         if (!parent || parent.kind !== "Directory") {
             throw new Error(`Parent directory ${parentId} not found`);
         }
 
-        await this.api.CreateFile(this.GetPath(parentId), name);
+        if (create) { await this.api.CreateFile(this.GetPath(parentId), name); }
 
         const id = this.storage.add_element(name, 0, parentId);
 
         this.storage.set_loaded(parentId, true);
         this.storage.set_open(parentId, true);
+        this.storage.set_modified(parentId, true);
 
-        this.dom.RenderChildren(parentId, this.SortElements(parentId));
+        this.HandleScroll(true);
 
         return id;
     }
@@ -1095,10 +1357,8 @@ export class ExplorerModel extends FileManager {
         return this.GetElement(id, is_project);
     }
 
-    private GetElementRow(element: FileEntry): HTMLElement | null {
-        if (element.id === undefined) return null;
-
-        return this.dom.GetDOM(element.id)?.row ?? null;
+    private GetElementRow(element: number): HTMLElement | null {
+        return this.dom.GetDOM(element)?.row ?? null;
     }
 
 
@@ -1116,8 +1376,10 @@ export class ExplorerModel extends FileManager {
             parent: parent ?? null,
 
             path: this.storage.get_path(id) ?? undefined,
+            parent_path: GetParent(this.path),
             is_open: this.storage.get_open(id),
             loaded: this.storage.get_loaded(id),
+            element: this.dom.GetDOM(id)?.element,
         };
     }
 
@@ -1269,13 +1531,22 @@ export class TabModel {
     public ResetTab() {
         this.selectedFileId = 0;
         this.openFileIds = [];
+        this.RenderTabs();
     }
+}
+
+export interface RecentElement {
+    element: HTMLElement, 
+    sperator?: HTMLElement,
+    lable: HTMLElement,
 }
 
 export class MenuModel {
     private path: string;
     private selected_path: string;
 
+    private menuRecentbtn!: RecentElement | null;
+    private recentSeparator: HTMLElement | null = null;
     private menuPopup!: HTMLElement;
     private menu: HTMLElement;
     private explorer: ExplorerModel;
@@ -1284,7 +1555,10 @@ export class MenuModel {
     private dom: DomUpdate
     private recent!: HTMLElement | null;
     private recent_more!: HTMLElement | null;
+    private rendered_recents: RecentElement[] = [];
+    private recentList: Recent[] = [];
     private isMenuOpen = false;
+    private isMoreRecentOpen = false;
     private menuWidth = 0;
 
     constructor(menu: HTMLElement, explorer: ExplorerModel, tab: TabModel, dom: DomUpdate, path: string) {
@@ -1412,14 +1686,18 @@ export class MenuModel {
     public async HandleRecent(x: number, y: number) {
         if (this.recent) {
             this.recent.remove();
-            this.recent = null;
-            return;
         }
+        this.recent = null;
 
+        this.rendered_recents = [];
+        this.recentList = [];
+        this.isMoreRecentOpen = false;
+        this.menuRecentbtn = null;
+        this.recentSeparator?.remove();
+        this.recentSeparator = null;
         this.recent = await this.dom.ShowRecent(x, y, this.menuWidth);
+    
         const recent = await this.apis.GetRecent();
-
-        let recentList: Recent[] = [];
 
         for (const [path, info] of Object.entries(recent as Record<string, { Date: string }>)) {
             const date = new Date(Number(info.Date) * 1000);
@@ -1429,24 +1707,56 @@ export class MenuModel {
             const diff = Math.floor((today.getTime() - target.getTime()) / 86400000);
 
             switch (true) {
-                case diff === 0: recentList.push({ path: path, text: "Today", current: 1 }); break;
-                case diff === 1: recentList.push({ path: path, text: "Yestorday", current: 2 }); break;
-
-                case diff > 1 && diff < 7: recentList.push({ path: path, text: "Last Week", current: 3 }); break;
-                case date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear(): recentList.push({ path: path, text: "Last Month", current: 4 }); break;
-                case date.getFullYear() === now.getFullYear() - 1: recentList.push({ path: path, text: "Last Year", current: 5 }); break;
+                case diff === 0: this.recentList.push({ path, text: "Today", current: 1 }); break;
+                case diff === 1: this.recentList.push({ path, text: "Yesterday", current: 2 }); break;
+                case diff > 1 && diff < 7: this.recentList.push({ path, text: "Last Week", current: 3 }); break;
+                case date.getMonth() === now.getMonth() - 1 && date.getFullYear() === now.getFullYear():
+                case now.getMonth() === 0 && date.getMonth() === 11 && date.getFullYear() === now.getFullYear() - 1: this.recentList.push({ path, text: "Last Month", current: 4 }); break;
+                case date.getFullYear() === now.getFullYear() - 1: this.recentList.push({ path, text: "Last Year", current: 5 }); break;
             }
         }
-        
-        for (const [index, recent] of recentList.entries()) {
-            this.dom.AddRecent(this.recent, recent.path, recent.text, index !== recentList.length - 1);
+
+        const displayedRecents = this.recentList.slice(0, 3);
+
+        for (const recent of displayedRecents) {
+            const result = this.dom.AddRecent(this.recent, recent.path, recent.text, true);
+            if (result?.element) { this.rendered_recents.push(result); }
         }
 
+        this.menuRecentbtn = this.dom.AddRecent(this.recent, "More recents...", "", false, true) ?? null;
         this.recent.addEventListener("mousedown", async (event: MouseEvent) => {
             const target = event.target as HTMLElement;
             const selection = target.closest(".selection") as HTMLElement | null;
             const path = selection?.dataset.path;
             const more = target.closest(".selection-shortcut-icon") as HTMLElement | null;
+
+            if (selection?.id === "more_recent") {
+                event.stopPropagation();
+
+                if (!this.recent) { return; }
+                if (!this.menuRecentbtn) { return; }
+                if (this.isMoreRecentOpen) {                    
+                    this.menuRecentbtn.lable.textContent = "More recent...";
+
+                    for (const removed of this.rendered_recents.splice(3)) {
+                        removed.element.remove();
+                        if (removed.sperator) { removed.sperator.remove(); }
+                    }
+
+                    this.isMoreRecentOpen = false;
+                    return;
+                }
+    
+                this.menuRecentbtn.lable.textContent = "Show less";                
+                this.isMoreRecentOpen = true;
+
+                for (const recent of this.recentList.slice(3)) {
+                    const result = this.dom.AddRecent(this.recent, recent.path, recent.text, true, false, this.menuRecentbtn?.element);
+
+                    if (result?.element) { this.rendered_recents.push(result); }
+                }
+                return;
+            }
 
             if (more?.dataset.type === "more") {
                 event.stopPropagation();
@@ -1538,6 +1848,7 @@ async function main(window_path?: string): Promise<void> {
     const editor = new EditorModel();
     const menu = new MenuModel(menu_element, model, tab, view, path);
 
+    
     model.SetView(view);
     model.SetTab(tab);
 
@@ -1546,7 +1857,7 @@ async function main(window_path?: string): Promise<void> {
     model.SetEditor(editor);
     tab.SetEditor(editor);
 
-    model.InitializeEvents();
+    await model.InitializeEvents();
     (window as any).editorModel = editor;
 
     model.addProject(path, {

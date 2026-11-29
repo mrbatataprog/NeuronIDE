@@ -2,7 +2,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use serde::Serialize;
-use tauri::Emitter;
 use tauri::async_runtime::spawn_blocking;
 use std::path::Path;
 
@@ -19,7 +18,20 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
-use tauri::Manager;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+
+pub struct ExplorerWatcher {
+    watcher: Mutex<Option<RecommendedWatcher>>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+struct ExplorerFsEvent {
+    kind: String,
+    paths: Vec<String>,
+}
+
 
 #[derive(Debug, Serialize, Clone)]
 struct TerminalCommandComplete {
@@ -251,6 +263,7 @@ async fn move_folder(from: String, to: String) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .manage(TerminalManager { terminals: Mutex::new(HashMap::new()), next_id: Mutex::new(0), })
+        .manage(ExplorerWatcher::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
@@ -269,7 +282,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![ scan_directory, read_file, execute_command, save_file, create_folder, create_file, write_file_clipboard, move_folder, open_in_explorer, delete_element, rename_element, move_elements, get_type, copy_elements, open_file, open_folder, new_file, new_window, read_clipboard, get_recent, write_recent, remove_recent ])
+        .invoke_handler(tauri::generate_handler![ scan_directory, read_file, execute_command, save_file, create_folder, create_file, write_file_clipboard, move_folder, open_in_explorer, delete_element, rename_element, move_elements, get_type, copy_elements, open_file, open_folder, new_file, new_window, read_clipboard, get_recent, write_recent, remove_recent, start_explorer_watch, stop_explorer_watch ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
 }
@@ -485,6 +498,56 @@ fn remove_recent(path: String) -> Result<(), String> {
 
     let json = serde_json::to_string_pretty(&recent).map_err(|e| e.to_string())?;
     fs::write(&recent_file, json).map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+
+impl Default for ExplorerWatcher {
+    fn default() -> Self {
+        Self {
+            watcher: Mutex::new(None),
+        }
+    }
+}
+
+#[tauri::command]
+fn start_explorer_watch(app: AppHandle,state: State<'_, ExplorerWatcher>, path: String) -> Result<(), String> {
+    let mut watcher_state = state.watcher.lock().map_err(|e| e.to_string())?;
+    let app_handle = app.clone();
+
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+        match result {
+            Ok(event) => {
+                let kind = match event.kind {
+                    notify::EventKind::Create(_) => "created",
+                    notify::EventKind::Remove(_) => "deleted",
+                    notify::EventKind::Modify(notify::event::ModifyKind::Name(notify::event::RenameMode::From)) => "rename_from",
+                    notify::EventKind::Modify(notify::event::ModifyKind::Name(notify::event::RenameMode::To)) => "rename_to",
+                    notify::EventKind::Modify(notify::event::ModifyKind::Name(notify::event::RenameMode::Both)) => "renamed",
+                    notify::EventKind::Modify(notify::event::ModifyKind::Name(_)) => "rename_unknown",
+                    notify::EventKind::Modify(_) => "modified",
+                    _ => "other",
+                };
+
+                let paths: Vec<String> = event.paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
+                let payload = ExplorerFsEvent { kind: kind.to_string(), paths, };
+
+                if let Err(error) = app_handle.emit("explorer-watchdog", payload) { eprintln!("[watcher] Emit error: {}", error); }
+            }
+            Err(error) => { eprintln!("[watcher] Notify error: {}", error); }
+        }}).map_err(|e| e.to_string())?;
+
+    watcher.watch(Path::new(&path), RecursiveMode::Recursive).map_err(|e| e.to_string())?;
+    *watcher_state = Some(watcher);
+
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_explorer_watch(state: State<'_, ExplorerWatcher>) -> Result<(), String> {
+    let mut watcher_state = state.watcher.lock().map_err(|e| e.to_string())?;
+    *watcher_state = None;
 
     Ok(())
 }

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { BackendAPI } from "../backend";
-import { FileEntry, FileType, MenuModel, TabInfo } from "../explorer";
+import { FileEntry, FileType, MenuModel, TabInfo, RecentElement } from "../explorer";
 import { FileManager } from "../explorer";
 import { ExplorerModel } from "../explorer";
 import { ListenToOptions } from "../../public/packages/options/options";
@@ -9,6 +9,8 @@ import { ListenToMenu } from "../../public/packages/menu/menu";
 import { FileEntryDOM } from "../explorer";
 
 import { FetchAsset } from "../../assets";
+import { app } from "@tauri-apps/api";
+import { sep } from "@tauri-apps/api/path";
 
 export class DomUpdate {
     private model: ExplorerModel;
@@ -83,7 +85,7 @@ export class DomUpdate {
             dot.textContent = "•";
 
             name.textContent = entry.name + " ";
-            // title.textContent = `~/${(entry.path ?? "").split(/[\\/]/)[3] ?? ""}`; // Just temperaly removed.
+            title.textContent = `~/${entry.parent_path ?? ""}`;
             title.className = "purple_btn";
 
             name.appendChild(dot);
@@ -203,7 +205,7 @@ export class DomUpdate {
         let closed = false
 
         if (!input) return;
-                
+                        
         const success = async (): Promise<void> => {
             if (closed) return;
 
@@ -222,8 +224,10 @@ export class DomUpdate {
                 dom.input?.replaceWith(dom.name);
             } else {
                 dom.row.remove();
-                register();
+                await register();
             }
+
+            exit(); 
         };
 
         const close = (): void => {
@@ -458,9 +462,33 @@ export class DomUpdate {
 
         container.style.display = "block";
 
-        console.log(appened);
         if (appened === "Down") { container.appendChild(children); return; }
         if (appened === "Up") { container.prepend(children); return }
+    }
+
+    public AddChildren(parentId: number, children: { index: number; element: HTMLElement | null }[], append: "Up" | "Down" | null) {
+        const container = this.GetChildren(parentId);
+        if (!container) return;
+
+        children.forEach(({ element, index }) => {
+            if (!element) return;
+
+            const id = element.dataset.id;
+            if (!id) return;
+
+            const existingChild = Array.from(container.children).find(child => (child as HTMLElement).dataset.id === id) as HTMLElement | undefined;
+
+            if (existingChild && existingChild !== element) {
+                existingChild.replaceWith(element);
+            }
+
+            element.dataset.index = String(index);
+            const referenceChild = Array.from(container.children).find(child =>Number((child as HTMLElement).dataset.index) > index);
+
+            if (referenceChild !== element) {
+                container.insertBefore(element, referenceChild ?? null);
+            }
+        });
     }
 
     public HideChildren(parentId: number): void {
@@ -589,7 +617,7 @@ export class DomUpdate {
             document.body.appendChild(container);
         }
 
-        const response = await FetchAsset("/packages/error/error.html");
+        const response = await FetchAsset("/packages/error/file_error.html");
 
         if (!response.ok) {
             throw new Error(`Failed to load error.html: ${response.status}`);
@@ -648,18 +676,29 @@ export class DomUpdate {
         return popup;
     }
 
-    public async AddRecent(ui: HTMLElement, path: string, text: string, separate: boolean) {
+    public AddSeparator(ui: HTMLElement) {
+        const separator = document.createElement("div");
+        separator.className = "separator";
+        ui.appendChild(separator);
+
+        return separator;
+    }
+
+    public AddRecent(ui: HTMLElement, path: string, text: string, separate: boolean, more = false, after: HTMLElement | null = null): RecentElement {
         const selection = document.createElement("div");
         const icon = document.createElement("img");        
         const label = document.createElement("span");
         const time = document.createElement("div");
         const options = document.createElement("img");
+        const sperator = document.createElement("div");
 
+        sperator.className = "separator";
         selection.className = "selection";
         selection.dataset.path = path;
+        selection.id = more ? "more_recent" : "";
 
         icon.className = "selection-icon";
-        icon.src = "./icons/menu/project_folder.svg";
+        icon.src = more ? "./icons/down.svg" : "./icons/menu/project_folder.svg";
 
         label.className = "selection-text";
         label.textContent = path || text;
@@ -673,17 +712,21 @@ export class DomUpdate {
         options.dataset.path = path;
 
         selection.appendChild(icon);
-        selection.appendChild(label);        
+        selection.appendChild(label);
         selection.appendChild(time);
-        selection.appendChild(options);
+
+        if (!more) { selection.appendChild(options); }
+        if (after) { 
+            ui.insertBefore(selection, after); 
+            if (separate) { ui.insertBefore(sperator, after); } 
+            return { element: selection, sperator: sperator, lable: label };
+        }
 
         ui.appendChild(selection);
 
-        if (separate) {
-            const separator = document.createElement("div");
-            separator.className = "separator";
-            ui.appendChild(separator);
-        }
+        if (separate) { ui.appendChild(sperator); }
+
+        return { element: selection, lable: label };
     }
 
     public RemoveRecent(element: HTMLElement | null): void {
