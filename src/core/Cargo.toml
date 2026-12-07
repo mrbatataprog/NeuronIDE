@@ -6,6 +6,7 @@ edition = "2024"
 [workspace]
 
 [lib]
+path = "../ui/frontend/storage/memory.rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

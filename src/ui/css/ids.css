@@ -55,6 +55,36 @@
   pointer-events: none;
 }
 
+.explorer-indent-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  
+  left: 5px;
+  z-index: 1;
+}
+
+.explorer-indent-guide {
+  position: absolute;
+  width: 1px;
+  height: 100%;
+  background-color: #454545;
+  pointer-events: none;
+}
+
+.ident-guides-cornor {
+  content: "";
+  position: absolute;
+  left: 0px;
+  bottom: 8px;
+  width: 9px;
+  height: 110%;
+  border-left: 1px solid #454545;
+  border-bottom: 1px solid #454545;
+  border-bottom-left-radius: 4px;
+  box-sizing: border-box;
+}
+
 #editor-scroll {
   position: relative;
 
@@ -65,6 +95,8 @@
 
   overflow: auto;
   box-sizing: border-box;
+  overflow-anchor: none;
+
 }
 
 

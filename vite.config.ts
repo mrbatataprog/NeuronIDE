@@ -25,3 +25,5 @@ export default defineConfig({
         },
     },
 });
+
+// Max DOM elements: 36K | Low: 1K | AVG: 1 - 6K

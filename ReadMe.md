@@ -118,7 +118,6 @@ NeuronIDE aims mainly responsible for **older-devices** with no bloat. Contribut
 ## Licences & Usage
 NeuronIDE uses MIT licences, which allow you to copy/use or modify the code without any legal issues. You cannot use the same IDE name for your application.
 
-
 > Happy coding! And Good luck on your jerny!
 
-|| Version: Pre-Alpha 2.25.0 Release date: 11/29/2026
+|| Version: Pre-Alpha 2.50.0 Release date: 11/7/2026

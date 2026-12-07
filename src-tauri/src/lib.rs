@@ -6,11 +6,7 @@ use tauri::async_runtime::spawn_blocking;
 use std::path::Path;
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write, Read, Seek, SeekFrom};
-use std::thread;
-
-use std::collections::HashMap;
-use std::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command, Stdio};
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::Mutex;
 
 use clipboard_rs::{Clipboard, ClipboardContext};
@@ -18,7 +14,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 
@@ -30,34 +26,6 @@ pub struct ExplorerWatcher {
 struct ExplorerFsEvent {
     kind: String,
     paths: Vec<String>,
-}
-
-
-#[derive(Debug, Serialize, Clone)]
-struct TerminalCommandComplete {
-    terminal_id: i32,
-}
-
-#[derive(Debug, Serialize, Clone)]
-struct TerminalPath {
-    terminal_id: i32,
-    path: String,
-}
-
-struct TerminalSession {
-    process: Child,
-    stdin: ChildStdin,
-}
-
-struct TerminalManager {
-    terminals: Mutex<HashMap<i32, TerminalSession>>,
-    next_id: Mutex<i32>,
-}
-
-#[derive(Debug, Serialize, Clone)]
-struct TerminalOutput {
-    terminal_id: i32,
-    output: String,
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -73,17 +41,6 @@ struct FileEntry {
     kind: DirKind,
 }
 
-struct Terminal;
-
-#[derive(Debug, Serialize)]
-enum ErrorCode {
-    Terminal_PathNotFound,
-    Terminal_FoundFile,
-    Terminal_FailedToOpen,
-    Terminal_FailedToLunch,
-    Terminal_FailedToExecute,
-    Terminal_NotFound,
-}
 
 pub struct FileScan {
     path: PathBuf,
@@ -148,8 +105,6 @@ async fn read_file(path: String, last_position: u64, load: usize,) -> Result<Pac
     let bytes_read = file.read(&mut buffer).map_err(|e| e.to_string())?;
 
     buffer.truncate(bytes_read);
-
-    let end_of_file = bytes_read == 0;
     let text = String::from_utf8(buffer).map_err(|e| format!("Invalid UTF-8 boundary: {}", e))?;
 
     Ok(Package {
@@ -157,25 +112,6 @@ async fn read_file(path: String, last_position: u64, load: usize,) -> Result<Pac
         end_position: bytes_read as i32,
         end: bytes_read == 0,
     })
-}
-
-
-#[tauri::command]
-fn execute_command(state: tauri::State<'_, TerminalManager>, terminal_id: i32, command: String) -> Result<(), ErrorCode> {
-    let mut terminals = state.terminals.lock().unwrap();
-    let terminal = terminals.get_mut(&terminal_id).ok_or(ErrorCode::Terminal_NotFound)?;
-    let marker = format!("__TAURI_COMMAND_DONE_{}__", terminal_id);
-
-    writeln!(terminal.stdin, "{}", command).map_err(|_| ErrorCode::Terminal_FailedToExecute)?;
-    writeln!(terminal.stdin, "Write-Output '{}'", marker).map_err(|_| ErrorCode::Terminal_FailedToExecute)?;
-
-    terminal.stdin.flush().map_err(|_| ErrorCode::Terminal_FailedToExecute)?;
-
-    Ok(())
-}
-
-fn terminal_callback(app: &tauri::AppHandle, terminal_id: i32, output: String) {
-    let _ = app.emit("terminal-output", TerminalOutput { terminal_id, output, });
 }
 
 #[tauri::command]
@@ -262,7 +198,6 @@ async fn move_folder(from: String, to: String) -> Result<(), String> {
 
 pub fn run() {
     tauri::Builder::default()
-        .manage(TerminalManager { terminals: Mutex::new(HashMap::new()), next_id: Mutex::new(0), })
         .manage(ExplorerWatcher::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -282,7 +217,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![ scan_directory, read_file, execute_command, save_file, create_folder, create_file, write_file_clipboard, move_folder, open_in_explorer, delete_element, rename_element, move_elements, get_type, copy_elements, open_file, open_folder, new_file, new_window, read_clipboard, get_recent, write_recent, remove_recent, start_explorer_watch, stop_explorer_watch ])
+        .invoke_handler(tauri::generate_handler![ scan_directory, read_file, save_file, create_folder, create_file, write_file_clipboard, move_folder, open_in_explorer, delete_element, rename_element, move_elements, get_type, copy_elements, open_file, open_folder, new_file, new_window, read_clipboard, get_recent, write_recent, remove_recent, start_explorer_watch, stop_explorer_watch, restore_element ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
 }
@@ -366,19 +301,36 @@ fn copy_directory(source: &Path, destination: &Path) -> std::io::Result<()> {
 
     Ok(())
 }
-
 #[tauri::command]
 async fn delete_element(path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let path = std::path::PathBuf::from(path);
+    spawn_blocking(move || {
+        trash::delete(path).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
-        if path.is_dir() {
-            std::fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
-        } else {
-            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+#[tauri::command]
+async fn restore_element(path: String) -> Result<(), String> {
+    spawn_blocking(move || {
+        #[cfg(not(target_os = "macos"))]
+        {
+            use trash::os_limited::{list, restore_all};
+
+            let items = list().map_err(|e| e.to_string())?;
+            let target = std::path::Path::new(&path);
+
+            let matching_items: Vec<_> = items.into_iter().filter(|item| item.original_path() == target).collect();
+
+            if matching_items.is_empty() {
+                return Err(format!("Item not found in Trash: {}", path));
+            }
+
+            restore_all(matching_items).map_err(|e| e.to_string())
         }
 
-        Ok(())
+        // MacOS is disabled.
+        #[cfg(target_os = "macos")] { let _ = path; Ok(()) }
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -458,7 +410,7 @@ fn write_recent(path: String, date: String) -> Result<(), String> {
 
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
 
-    let mut recent: serde_json::Map<String, serde_json::Value> =
+    let recent: serde_json::Map<String, serde_json::Value> =
         if recent_file.exists() {
             let content = fs::read_to_string(&recent_file).map_err(|e| e.to_string())?;
             serde_json::from_str(&content).unwrap_or_default()
@@ -551,3 +503,4 @@ fn stop_explorer_watch(state: State<'_, ExplorerWatcher>) -> Result<(), String> 
 
     Ok(())
 }
+

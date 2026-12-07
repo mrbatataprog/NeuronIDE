@@ -192,6 +192,12 @@ impl FileStorage {
         self.id_to_index.get(&id).map(|&index| self.modified[index]).unwrap_or(false)
     }
 
+    pub fn set_hover(&mut self, id: u32, value: bool) {
+        if let Some(&index) = self.id_to_index.get(&id) {
+            self.on_hover[index] = value;
+        }
+    }
+
     pub fn set_modified(&mut self, id: u32, value: bool) {
         if let Some(&index) = self.id_to_index.get(&id) {
             self.modified[index] = value;
@@ -412,6 +418,10 @@ impl FileStorage {
     pub fn is_cutted(&self, id: u32) -> bool {
         self.cutted_elements.contains(&id)
     }
+ 
+    pub fn is_hovered(&self, id: u32) -> bool {
+        self.id_to_index.get(&id).map(|&index| self.on_hover[index]).unwrap_or(false)
+    }
 
     pub fn get_index(&self, id: u32) -> Option<usize> {
         self.id_to_index.get(&id).copied()
@@ -424,6 +434,7 @@ impl FileStorage {
 
         self.children[index].len()
     }
+    
 
     pub fn clear(&mut self) {
         self.id_to_index.clear();

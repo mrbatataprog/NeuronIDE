@@ -1,44 +1,54 @@
-# Pre-Alpha 2.25.0-Bugfixing ChangeLog
+# Pre-Alpha 2.50.0-Bugfixing ChangeLog
 ## OverView
-PreAlpha 2.25.0 brings new improvements. For the side of functionality, and better approaches for a better user experience. It also fixes many bugs found during testing. This update focuses on fixing bugs, some of which were critical and found after deploying the last update. Some optimizations and safety points for providing a more stable IDE experience.
+Pre-Alpha 2.50.0 brings large updates, features and mainly optimizations and benchmarkes. This update mainly focus on making the IDE more stable to use before reaching the Alpha soon. Mainly focuses on performance and stablity and adding a required features.
 
-The new implementations improve the explorer's performance, mainly with scrolling and handling large directories. Performance point is still unsable with the current time. More updates for performance/optimizations coming soon.
+The optimizations improves the explorer and editor performance mainly on a older devices. Fixing many of memory related usage. Fixing many bugs found during the developement to stablize the IDE. Mainly focusing on the explorer. New features has been added such as File/Explorer undo/redo and tab scrolling, In the coming updates this will work with closing and reopening the IDE and supporting file saving.
+
+This update is semi-unstable with many new changes in the core system. Coming 2.50.5 will fix any bug if found. Incase. Of a found bug in the update. Please, consern report it to [issues](https://github.com/mrbatataprog/NeuronIDE/issues).
+
+- Thanks for: [MrWhiteBread](https://github.com/MrWhiteBread) for construbting and testing the IDE. Discovering unknow bugs and sudjecting new implementions to improve the user experience.
 
 ## Implementions
-PreAlpha 2.25.0 update. Implementations mainly focus on getting a stable explorer to work. This updates previds a little implementions including to many bug fixes that has been found during the deep testing. From the implementations that have been implemented:
+Pre-Alpha 2.50.0 include many new features and changes to the IDE. Updating the source code with more readiable ways.
 
-- **Improved Paste Validation**: Previously, pasting was not verifying if the file/folder exists and tried to move the elements. This can cause weird behaviours and bugs. This has been fixed and it will perform the check, preventing the user from pasting if it exists already. Automatically stops the operation if the OS failed to move them in case the validation went invalid.
-- **Explorer WatchDog**: The FileExplorer now includes an automatic watchdog system responsible for monitoring any changes and updating the UI automatically. Previously, the FileExplorer was unable to monitor any file changes that happen in the OS. This has been done using the Rust [notify]() library on the backend to run on a worker thread, checking for each change.
-- **Expanded Recent Directories**: The recent opened directories sections includes **More** button. Allowing the user to access more recently opened directories and an automatic scroll bar in case of many opened directories. Previously, this showed all opened recents, which may block the view of the UI and doesn't show some.
-- **Editor Line and Column Tracking**: The Editor now automatically changes the line/colume count into the bottom bar. This provides immediate positioning feedback inside big files. Previously, this was temperally **HardCoded**.
-- **Root folder's parent**: The parent directory of the root folder is now displayed next to its name (e.g., ~/Parent_Folder).
+- **Editor/Explorer Undo & Redo**: Added undo/redo functionalities for both the editor and the file explorer. Allowing users to easily reverse or restore the last changes. Editor have dedicated buttons alongside of shortcuts for both file explorer and editor. This uses rust for 2x-3x more effeicent with memory.
+- **Movable Window**: Previously, Window was only resizable only. This has been changed. Now, they can now also be moved by dragging adding window moving too. their title bars, providing greater flexibility when arranging the workspace.
+- **Tab scrolling**: Tab Previously, Had many behavoir issues with not including any overflowing. This has been fixed with adding tab scrolling.
+- **Hovering animations for icons**: Icons now have hovering animation. Previously, It was solid at the current color. Coming features to all disabled buttons.
+- **Deletion/Explorer Supporting**: Deleting prevosuily was perment and unreversable this has been fixed. For all supported Operating-systems. Opening explorer now works for all supported operating-systems not only windows. Using Rust's [trash](https://docs.rs/trash/latest/trash/) library.
+
+> **Warning:** MacOS is not supported with restoring files/folders. Currently it only support deleting to the recycling bin.
+
+### Source-Code implementions
+Source-code had full cleanup for the files/folders and raws making the IDE more easier to explorer and understand it's code. Cutting all elements into 3 masure parts: 
+
+- **Module File**: Includes a specifc model source-code for things such as explorer inside [Explorer.module.ts](../src/ui/frontend/module/Explorer.module.ts.ts) or including Editor Module [Editor.module.ts](../src/ui/frontend/module/Explorer.module.ts.ts) and many other Modules.
+
+- **Service File**: Including many services required for many modules to use or to communicate via the backend or the browser's UI e.g some examples [Backend.service.ts](../src/ui/frontend/services/Backend.service.ts) | [Render.service.ts](../src/ui/frontend/services/Render.service.ts) . Including many APIs.
+- **Component File ( Package )**: Include the code of a specifc package such as file-options via [Options.component.ts](../src/ui/frontend/packages/Options.component.ts).
+
+Including the [storage](../src/ui/frontend/storage) folder. Has all code is made for rust for managing things like memory and WASM files.
+
 ## Bug fixes
-PreAlpha 2.25.0 focuses mainly on the part of fixing most of bugs. Many bugs have been found, including critical ones. These bugs are fixed and make the IDE a lot more stable and usable mostly with large directories.
+Pre-Alpha 2.50.0 fixes many bugs has been found during the developement and reviews. To stablize the IDE and the user experience. Bugs mainly focus on both explorer and editor. There might be bugs has not been discovered in the testing for the new update. All bugs has been reported or found will be fixed in 2.50.5.
 
-- **Sorting incorrectly**: Explorer before was rendering files/folders in incorrect order. This bug has been discovered for "scrolling" caused by DOM incorrectly insert the child. This has been fixed using a better system to append to the DOM.
+- **Hovering while scrolling**: Prevousily, Scrollingg may make many files get automatically hovered causing weird looking behavoir.
+- **ParentID bug**: Prevousily, Finding the parentID via the path was completely unsynced and can cause many weird and undeifined bugs/behavoirs. This bug has final been fixed and many other issues related to it.
+- **File/Folder naming**: Naming or renaming a file with a name that contains many dots e.g 'example.example.example..' may cause it to not be created. This bug has been found and fixed and including more stable file/folder operations.
+- **Sideline wrong position**: Opening an empty file may cause the sideline to go over the line by 5 pixels. This bug prevoucily was related to math issue in the code.
+- **Typing in empty file**: Typing in a empty file may cause a **Uncaught Invalid character range** Bug randomly. And many other bugs has been fixed with the editor with handling empty files.
+- **Selecting icons/names**: This bug made all icons/names can be mistakely selected. This bug has been fixed.
 
-- **Explorer freezing bug**: Explorer previously had a bug with creating a file/folder, then causing it to be unable to open/close any other directory/file. This has been fixed, including many other bugs related to files/folders operations such as:
-    - **Wrong ordering**: Creating a new file/folder causes it to be in the completely wrong order inside the directory.
-    - **Files/Folders Created do not render**: This bug concerns a severe bug causing the rendering to be completely unable to render the created file/folder.
-    - **Files/Folders Names errors incorrect**: This bug was causing a folder/file name to be triggered as already existing when it doesn't. This issue includes a bug that doesn't check the parent, but it checks all directories.
-    - **File/Folders selecting bug**: Previously, selecting files/folders then trying to unselect some was unable to work. This bug has been fixed and coming new features as such selecting with Shift for multi files/folders at once.
+### Optimizations
+Pre-Alpha 2.50.0 include many new heavy opitmizations for both editor and explorer. With benchmark comparing to the prevouse update the Pre-Alpha 2.25.0.
 
-- **Pasting doesn't work**: Pasting prevosily, Was completely unable to function. This issue has been fully fixed and updated with new features such as new warnings/detecting features:
-    - **Already exists warning**: Pasting now will not allow the user to paste files/folders inside a directory that has the same exact name. This will be changed in the coming updates with better features such as selecting what files/folders to replace and keep.
-    - **WatchDog for pasting**: Pasting now keeps a watchdog on the whole directory, looking for any possible changes and updating the UI automatically
-- **Refreshing Window/Opening bug**: Previously, refreshing the window caused the tab to still have the files opened inside it. Including a missing `RenderTabs()` Function call.
-- **Scrolling frame height bug**: Scrolling frame height was unable to be updated automatically. This bug has been fully fixed by automatically resizing the height.
-- **Ui bug at recent-menu**: Recent had uneven spacing between the text. This was a small CSS issue and has been fixed.
-
-## Optimizations
-PreAlpha 2.25.0 includes 2 main performance points that have been improved for both explorer and editor for handling large directories and smoother scrolling. These optimizations are:
-
-- **Smoother scrolling via rAF (requestAnimationFrame)**: rAF allows the scrolling to render each frame, making the scrolling smoother and more stable. Previously, scrolling too fast may cause some weird behavior, including the scrolling doing all the work at once. rAF fixes this by splitting the work using batching between the frames.
-- **Sorting only when needed**: Sorting previously was done when getting a child. This has been updated to only resort when adding a child, controlled by the frontend via `sort_directory(id)`.
-- **Rendering only modified**: Scrolling previously wasn't rendering only anything that is rendered already. This has been updated to also render anything that has been defined as modified.
-- **Rendering with max rendering**: Previously, creating a file/folder caused the directory to render all its children. This caused a huge performance problem and unnecessary rendering. Has been fixed by using the scrolling function to re-render only what is new and modified.
+- **Explorer Recycling**: A large optimization that had the full team working on it for days to implement it in most effeicent way. Which is the recycling-system for the explorer. This allow the explorer to automatically recycle the old DOM elements instead of creating new onces. Boosting the performance and fixing a big memory usuage issue.
+- **Explorer Rerender Optimization**: Explorer automatically does not render any element that is not modified. This including opening an empty folder does not cause any type of rerendering. Operation automatically be ignored
+- **Editor Line Recreation**: Editor prevousily had to reremake the whole line on each keystrock. Was noticable with tall lines and on benchmarks. Improving typing performance with typing mostly in taller lines. 
+- **Editor - RenderCursor**: Rendering the cursor and modfiying it's positing each keystrock may slow down the typing performance upto 2 times. By doing many expencive operations and having unoptimized code. 
+- **Editor Sidelines Lag**: Sidelines may lag on a older devices and CPUs. This is so much noticable and not fully have been optimized. More optimizations to fix any lag coming soon in the next updates.
 
 ## Notes
 In case of any found bugs. Please sumbit a report in [github issues](https://github.com/mrbatataprog/NeuronIDE/issues). Construbuting with the project via the main IDE [github repo](https://github.com/mrbatataprog/NeuronIDE).
 
-|| Version: Pre-Alpha 2.25.0 Release date: 11/29/2026
+|| Version: Pre-Alpha 2.50.0 Release date: 11/7/2026
