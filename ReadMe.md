@@ -1,13 +1,13 @@
 # NeuronIDE
 ![](./icons/example.png)
-A free/open source lightweight and resource-efficient IDE made for heavy work while being fully beginner-friendly. The IDE is cross-platform, supporting Windows, linux and mac. With Android and IOS releases coming soon.
+A free/open source lightweight and resource-efficient IDE made for heavy work while being fully beginner-friendly. The IDE is cross-platform, supporting Windows, Linux and Mac. With Android and IOS releases coming soon.
 
 
-Comes with all the development tools you know and love and will boost your work productivity, profiler, debugger, UI viewer. Much more coming soon.
+Comes with all the development tools you know and love and will boost your work productivity: profiler, debugger, UI viewer. Much more coming soon.
 
-NeuronIDE fully respects the user's privacy, it never collects any data and your usage will never be sold.
+NeuronIDE fully respects the user's privacy; it never collects any data and your usage will never be sold.
 
-> Warning: This IDE is still under developement ( Pre Alpha state ). This is not meant to be used at the current time! This is not meant to be used or installed
+> Warning: This IDE is still under development ( Pre Alpha state ). This is not meant to be used at the current time! This is not meant to be used or installed
 
 ## Features
 NeuronIDE comes with multiple built-in tools made and designed to boost your development productivity and simplify your workflow.
@@ -17,7 +17,7 @@ NeuronIDE comes with multiple built-in tools made and designed to boost your dev
 
 - **GitHub Integration:** Connect your GitHub account directly to NeuronIDE to browse, access, and select your repositories without leaving the IDE. Easily bring your projects into your development environment and manage your workflow in one place! You can use git directly to control your repo.
 
-- ** Official plugin support **: Extended plugins that connect to the IDE via the offical APIs. Check our logs for built in [supported apis](./docs/apis.md)
+- ** Official plugin support **: Extended plugins that connect to the IDE via the official APIs. Check our logs for built-in [supported APIs](./docs/apis.md)
 
 - **Customizations & Settings**: Adapt your development environment to your personal workflow with deep/simple to use settings.
 
@@ -28,9 +28,9 @@ NeuronIDE comes with multiple built-in tools made and designed to boost your dev
 ## Resources - Compatibility
 NeuronIDE designed with the goal of being efficient and uses less resoures possible. Including:
 
-- **Cross-Platform compatibility **: You can run NeuronIDE smoothly on any operating system via web view, using [Tauri backend](./src-tauri/). Support for Phones coming soon for both Android and coming for IOS soon.
+- **Cross-Platform compatibility **: You can run NeuronIDE smoothly on any operating system via a web view, using the [Tauri backend](./src-tauri/). Support for Phones coming soon for both Android and coming for IOS soon.
 
-- ** Resource Efficiency**: Being efficient to use as few resources as possible and causes no performance loss. Uses as little memory as possible under heavy load and mainly focuses on GPU rendering.
+- ** Resource Efficiency**: Being efficient in using as few resources as possible and causing no performance loss. Uses as little memory as possible under heavy load and mainly focuses on GPU rendering.
 
 - **Heavy Workloads**: Made for small to large codebases with no noticeable performance issues or high memory usage.
 
@@ -44,7 +44,7 @@ Getting started with NeuronIDE Installation. Follow the installation steps. in c
 Supported operating systems for this current version is: Windows. Coming for other operating systems soon, as intended! IDE is able to work on low-end devices too.
 
 
-- **Download the installer**: Install the installer file from: [Installion Link]() and select your OS and version. To select a older version installer via [All versions](https://github.com/mrbatataprog/NeuronIDE/tags).
+- **Download the installer**: Install the installer file from: [Installion Link]() and select your OS and version. To select an older version installer via [All versions](https://github.com/mrbatataprog/NeuronIDE/tags).
 - **Open the installer**: After the installion. Open the file and continue with the installation:
 
 
@@ -53,7 +53,7 @@ Supported operating systems for this current version is: Windows. Coming for oth
 
 
 ## Developement & Constrbuting
-NeuronIDE is developed using an architecture combining web technologies and native system programming via the Rust Programming language, Used to handle things such as Tauri for the webview and file operations, etc. Keeping performance and user experience stable using `multithreading`. The application has two different parts. Frontend and backend.
+NeuronIDE is developed using an architecture combining web technologies and native system programming via the Rust Programming language, used to handle things such as Tauri for the webview and file operations, etc. Keeping performance and user experience stable using `multithreading`. The application has two different parts. Frontend and backend.
 
 
 Frontend that stands on full UI management using TS, mainly with HTML/CSS and the use of Rust via `WebAssembly` for storing memory-related data and managing everything else to keep up the performance high.
@@ -96,14 +96,14 @@ cargo tauri build # To build the release mode
 5. **Testing & Contributions** Test changes and submit a request for contribution.
 
 
-6. **UI Compatibility** Ensure UI changes work across different screen sizes and display scaling settings. in case of changing anything UI related.
+6. **UI Compatibility** Ensure UI changes work across different screen sizes and display scaling settings. In case of changing anything UI related.
 
 
-> **Info:** All submitted code will be reviewed/Test. It may takes time before accepting your request. Using AI is not allowed for coding.
+> **Info:** All submitted code will be reviewed/Test. It may take time before accepting your request. Using AI is not allowed for coding.
 
 ### Performance & Compatibility
 ---
-NeuronIDE aims mainly responsible for **older-devices** with no bloat. Contributors are encouraged to test their changes under limited CPU and memory conditions, as well as on different display resolutions and supported operating systems.
+NeuronIDE aims to be mainly responsible for ** older devices ** with no bloat. Contributors are encouraged to test their changes under limited CPU and memory conditions, as well as on different display resolutions and supported operating systems.
 
 
 ### Contributing
@@ -118,6 +118,6 @@ NeuronIDE aims mainly responsible for **older-devices** with no bloat. Contribut
 ## Licences & Usage
 NeuronIDE uses MIT licences, which allow you to copy/use or modify the code without any legal issues. You cannot use the same IDE name for your application.
 
-> Happy coding! And Good luck on your jerny!
+> Happy coding! And Good luck on your journey!
 
-|| Version: Pre-Alpha 2.50.0 Release date: 11/7/2026
+|| Version: Pre-Alpha 2.50.0 Release date: 12/7/2026
