@@ -120,4 +120,4 @@ NeuronIDE uses MIT licences, which allow you to copy/use or modify the code with
 
 > Happy coding! And Good luck on your journey!
 
-|| Version: Pre-Alpha 2.50.0 Release date: 12/7/2026
+|| Version: 0.1.2v Release date: 12/7/2026
